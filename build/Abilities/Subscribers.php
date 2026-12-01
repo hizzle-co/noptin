@@ -9,6 +9,22 @@ defined( 'ABSPATH' ) || exit;
 
 /** Exposes subscriber management through the WordPress Abilities API and MCP. */
 class Subscribers {
+	/**
+	 * Advertise segment discovery in subscriber read ability descriptions.
+	 *
+	 * @param string                   $description Resolved ability description.
+	 * @param string                   $operation Ability operation.
+	 * @param \Hizzle\Store\Collection $collection Collection being described.
+	 * @return string
+	 */
+	public static function describe_collection( $description, $operation, $collection ) {
+		if ( ! in_array( $operation, array( 'read', 'list', 'aggregate', 'tab', 'field-options' ), true ) || 'noptin_subscribers' !== $collection->get_full_name() || ! in_array( 'list', \Hizzle\Store\Abilities::operations( $collection ), true ) ) {
+			return $description;
+		}
+
+		// Get/tab abilities have different inputs, so point every read to the list schema.
+		return trim( $description . ' To discover available subscriber segments, inspect the fields marked "subscriber segment" in the input schema of noptin/list-subscribers. Use each field\'s referenced field-options ability to retrieve its stored values and display labels.' );
+	}
 
 	/**
 	 * Describe segment properties through Datastore's ability-only filter.
@@ -44,7 +60,11 @@ class Subscribers {
 		foreach ( $properties as $name => $property ) {
 			$prop = $collection->get_prop( $name );
 			if ( $prop ) {
-				$properties[ $name ]['description'] = $prop->get_abilities_description( $operation, $property['description'] ?? $prop->description ?? '' );
+				$properties[ $name ]['description'] = $property['description'] ?? $prop->description ?? '';
+
+				if ( is_callable( array( $prop, 'get_abilities_description' ) ) ) {
+					$properties[ $name ]['description'] = $prop->get_abilities_description( $operation, $properties[ $name ]['description'] );
+				}
 			}
 		}
 		return $properties;
@@ -200,15 +220,24 @@ class Subscribers {
 	 */
 	private static function register_tool( $name, $label, $description, $method, $properties, $required, $response_fields ) {
 		$operations = array(
-			'create-subscriber'    => 'create',
-			'update-subscriber'    => 'update',
-			'delete-subscriber'    => 'delete',
+			'create-subscriber'     => 'create',
+			'update-subscriber'     => 'update',
+			'delete-subscriber'     => 'delete',
 			'run-subscriber-action' => 'write',
 		);
 		if ( isset( $operations[ $name ] ) ) {
 			$properties = self::describe_fields( $properties, $operations[ $name ] );
 		} elseif ( 'bulk-update-subscribers' === $name ) {
 			$properties['bulk_update']['properties'] = self::describe_fields( $properties['bulk_update']['properties'], 'update' );
+		}
+		$description_operation = $operations[ $name ] ?? null;
+		if ( 'bulk-update-subscribers' === $name ) {
+			$description_operation = 'update';
+		} elseif ( 'bulk-delete-subscribers' === $name ) {
+			$description_operation = 'delete';
+		}
+		if ( null !== $description_operation ) {
+			$description = noptin()->db()->store->get( 'subscribers' )->get_abilities_description( $description_operation, $description );
 		}
 		$input  = array(
 			'type'                 => 'object',

@@ -134,6 +134,9 @@ class Abilities {
 		if ( isset( $props['id']['description'] ) ) {
 			$id['id']['description'] = $props['id']['description'];
 		}
+		if ( isset( $query['join'] ) ) {
+			$query['join']['description'] = $this->describe_joins( $collection );
+		}
 		if ( in_array( 'list', $enabled, true ) ) {
 			$this->add(
 				'list',
@@ -224,44 +227,134 @@ class Abilities {
 			}
 		}
 		if ( in_array( 'aggregate', $enabled, true ) ) {
-			$columns = array_intersect( $collection->get_known_fields()['main'], array_keys( $props ) );
-			$metrics = array();
-			foreach ( $columns as $column ) {
-				$prop      = $collection->get_prop( $column );
-				$functions = array( 'COUNT', 'MIN', 'MAX' );
-				if ( $prop && ( $prop->is_numeric() || $prop->is_float() ) ) {
-					$functions = array_merge( $functions, array( 'SUM', 'AVG' ) );
-				}
-				$metrics[ $column ] = array(
-					'type' => 'string',
-					'enum' => $functions,
-				);
-			}
-			$metrics['id'] = array(
-				'type' => 'string',
-				'enum' => array( 'COUNT', 'MIN', 'MAX' ),
-			);
-			$filters       = array_diff_key( $query, array_flip( array( 'page', 'paged', 'per_page', 'offset', 'order', 'orderby' ) ) );
 			$this->add(
 				'aggregate',
 				"aggregate-$name",
 				"Summarize $plural",
-				"Calculate counts and summary statistics for $plural.",
-				$filters + array(
-					'aggregate' => array(
-						'type'                 => 'object',
-						'properties'           => $metrics,
-						'minProperties'        => 1,
-						'additionalProperties' => false,
-					),
-					'groupby'   => array(
-						'type' => 'string',
-						'enum' => array_keys( $metrics ),
-					),
-				),
+				"Calculate counts and summary statistics for $plural. Supports multiple functions per field, arithmetic expressions, date grouping, sorting, and result limits." . ( isset( $query['join'] ) ? " Inspect the join input for available relationships and related field-discovery tools." : '' ),
+				$this->aggregate_schema( $collection, $query ),
 				array( 'aggregate' )
 			);
 		}
+	}
+
+	/**
+	 * Describe configured joins and the related abilities that expose their fields.
+	 *
+	 * @param Collection $collection Collection whose joins are available.
+	 * @return string
+	 */
+	private function describe_joins( $collection ) {
+		$description = 'Join registered aliases in dependency order before using alias.field in aggregate, groupby, or extra_fields (expressions use alias__field). Joins may multiply rows. To count each base record once, use {"aggregate":{"id":[{"function":"COUNT","distinct":true}]}}. Distinct counts do not prevent joins from multiplying SUM or AVG inputs.';
+		foreach ( $collection->joins as $alias => $config ) {
+			$description .= sprintf( ' %s: %s = %s.%s.', $alias, $config['on'] ?? '', $alias, $config['foreign_key'] ?? 'id' );
+			if ( false !== strpos( $config['on'] ?? '', '.' ) ) {
+				$description .= sprintf( ' Include %s first.', explode( '.', $config['on'] )[0] );
+			}
+			try {
+				$related = Collection::instance( $config['collection'] );
+			} catch ( Store_Exception $exception ) {
+				continue;
+			}
+			if ( ! isset( self::$registered[ $related->get_namespace() . '/' . $related->get_name() ] ) ) {
+				continue;
+			}
+			$operations = self::operations( $related );
+			$namespace  = self::slug( $related->get_namespace() );
+			if ( in_array( 'list', $operations, true ) ) {
+				$tool = $namespace . '/list-' . self::slug( $related->get_name() );
+				$description .= sprintf( ' Inspect the input fields of %s for related field names; prefix stored field names with %s.', $tool, $alias . '.' );
+			} elseif ( in_array( 'get', $operations, true ) ) {
+				$tool = $namespace . '/get-' . self::slug( $related->get_singular_name() ?: $related->get_name() );
+				$description .= sprintf( ' Inspect the output schema of %s for related fields; prefix stored field names with %s.', $tool, $alias . '.' );
+			}
+		}
+		return $description;
+	}
+
+	/**
+	 * Expose the aggregate query engine's reporting inputs, including joined columns.
+	 *
+	 * @param Collection $collection Collection being summarized.
+	 * @param array      $query      Query filters with ability descriptions.
+	 * @return array Aggregate input properties.
+	 */
+	private function aggregate_schema( $collection, $query ) {
+		$fields = array_fill_keys( $collection->get_known_fields()['main'], true );
+		foreach ( $collection->joins as $alias => $config ) {
+			try {
+				$related = Collection::instance( $config['collection'] );
+			} catch ( Store_Exception $exception ) {
+				continue;
+			}
+			foreach ( $related->get_known_fields()['main'] as $field ) {
+				$fields[ $alias . '.' . $field ] = true;
+			}
+		}
+		$field      = array( 'type' => 'string', 'enum' => array_keys( $fields ) );
+		$function   = array( 'type' => 'string', 'enum' => array( 'COUNT', 'MIN', 'MAX', 'SUM', 'AVG' ) );
+		$identifier = array( 'type' => 'string', 'pattern' => '^[a-zA-Z_][a-zA-Z0-9_]*$' );
+		$config     = array(
+			'type'                 => 'object',
+			'properties'           => array(
+				'function'   => $function,
+				'expression' => array( 'type' => 'string', 'description' => 'Arithmetic using stored field names, numbers and +, -, *, /, for example amount * currency_rate. Joined fields use alias__field and require their alias in join.' ),
+				'as'         => $identifier,
+				'distinct'   => array( 'type' => 'boolean' ),
+			),
+			'required'             => array( 'function' ),
+			'additionalProperties' => false,
+		);
+		$metric = array(
+			'anyOf' => array(
+				$function,
+				array(
+					'type'     => 'array',
+					'minItems' => 1,
+					'items'    => array( 'anyOf' => array( $function, $config ) ),
+				),
+			),
+		);
+		$groups     = array_fill_keys( array_keys( $fields ), $identifier );
+		$properties = array_diff_key( $query, array_flip( array( 'page', 'paged', 'per_page', 'offset', 'order', 'orderby' ) ) );
+		$properties['aggregate'] = array(
+			'type' => 'object',
+			'description' => 'Aggregate multiple fields in one request by adding one key per stored field. Map each field to COUNT, MIN, MAX, SUM, AVG, or a list of functions or configuration objects. Each configuration requires function and accepts expression, as, and distinct (boolean). Set distinct to true with COUNT to count unique non-null values of that field. Expressions use arithmetic on stored fields; joined fields use alias__field. Example: {"amount":[{"function":"SUM","expression":"amount * currency_rate"},"AVG"],"id":[{"function":"COUNT","distinct":true}]}. This returns sum_amount, avg_amount, and count_id together. Default result names are lowercase function_field; dots become underscores. Use as to override a result name. Base fields: ' . implode( ', ', $collection->get_known_fields()['main'] ) . '. For joined fields, inspect join guidance and the supported groupby fields.',
+			// A typed map avoids repeating the full function schema for every joined column.
+			// Query::prefix_field still validates field names against registered collections.
+			'additionalProperties' => $metric,
+			'minProperties' => 1,
+		);
+		$properties['groupby'] = array(
+			'description' => 'A stored field, a list of fields, or a field-to-date-part/alias map. Date parts: hour, day, week, month, year, day_of_week (Monday=0), interpreted in the site timezone. Date results use cast_field aliases; other map values name the result column. Example: {"date_completed":"month"} or {"customers.country":"name"}.',
+			'anyOf' => array(
+				$field,
+				array( 'type' => 'array', 'items' => $field ),
+				array( 'type' => 'object', 'properties' => $groups, 'additionalProperties' => false ),
+			),
+		);
+		$properties['extra_fields'] = array(
+			'description' => 'Additional stored fields to return. Each uses MIN within its group, so choose fields whose values are consistent within that group.',
+			'anyOf' => array( $field, array( 'type' => 'array', 'items' => $field ) ),
+		);
+		$properties['orderby'] = array( 'type' => 'string', 'description' => 'Result column to sort by, such as sum_amount, count_id, cast_date_completed, or a custom as/group alias.', 'pattern' => '^[a-zA-Z_][a-zA-Z0-9_]*$' );
+		$properties['order'] = array( 'type' => 'string', 'enum' => array( 'asc', 'desc' ) );
+		$properties['number'] = array( 'type' => 'integer', 'minimum' => 1, 'description' => 'Maximum number of summary rows to return. Omit to return all groups.' );
+		if ( isset( $properties['join'] ) ) {
+			$aliases = implode( '|', array_map( 'preg_quote', array_keys( $collection->joins ) ) );
+			$properties['join'] = array(
+				'description' => $this->describe_joins( $collection ),
+				'anyOf' => array(
+					array(
+						'type'        => 'string',
+						'description' => 'One alias or comma-separated aliases in dependency order.',
+						'pattern'     => '^(' . $aliases . ')(\s*,\s*(' . $aliases . '))*$',
+					),
+					array( 'type' => 'array', 'items' => array( 'type' => 'string', 'enum' => array_keys( $collection->joins ) ) ),
+				),
+			);
+		}
+		return $properties;
 	}
 
 	/**
@@ -321,7 +414,7 @@ class Abilities {
 			$store . '/' . self::slug( $slug ),
 			array(
 				'label'               => $label,
-				'description'         => $description,
+				'description'         => $collection->get_abilities_description( 'get' === $operation ? 'read' : $operation, $description ),
 				'category'            => $store,
 				'input_schema'        => self::normalize_schema( $input ),
 				'output_schema'       => self::normalize_schema( $output_schema ),
@@ -537,7 +630,21 @@ class Abilities {
 			unset( $schema['required'] );
 		}
 		if ( isset( $schema['type'] ) && is_array( $schema['type'] ) ) {
-			$schema['type'] = array_values( array_unique( $schema['type'] ) );
+			$types = array_values( array_unique( $schema['type'] ) );
+			if ( 1 === count( $types ) ) {
+				$schema['type'] = $types[0];
+			} else {
+				// Keep each complete alternative: adapters may collapse type arrays to a string.
+				$alternatives = array();
+				foreach ( $types as $type ) {
+					$branch = $schema;
+					$branch['type'] = $type;
+					unset( $branch['description'], $branch['default'] );
+					$alternatives[] = self::normalize_schema( $branch );
+				}
+				$schema = array_intersect_key( $schema, array_flip( array( 'description', 'default' ) ) );
+				$schema['anyOf'] = $alternatives;
+			}
 		}
 		foreach ( array( 'properties', 'patternProperties', 'definitions', '$defs' ) as $key ) {
 			foreach ( $schema[ $key ] ?? array() as $name => $child ) {
