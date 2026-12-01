@@ -48,6 +48,41 @@ class Prop {
 	public $description;
 
 	/**
+	 * Optional read ability description
+	 *
+	 * @var string|null
+	 */
+	public $read_abilities_description = null;
+
+	/**
+	 * Optional create ability description
+	 *
+	 * @var string|null
+	 */
+	public $create_abilities_description = null;
+
+	/**
+	 * Optional update ability description
+	 *
+	 * @var string|null
+	 */
+	public $update_abilities_description = null;
+
+	/**
+	 * Optional write ability description
+	 *
+	 * @var string|null
+	 */
+	public $write_abilities_description = null;
+
+	/**
+	 * Optional delete ability description
+	 *
+	 * @var string|null
+	 */
+	public $delete_abilities_description = null;
+
+	/**
 	 * The prop type, e.g BIGINT. Used by MYSQL.
 	 *
 	 * @var string
@@ -188,6 +223,52 @@ class Prop {
 		}
 
 		$this->js_props = (object) $this->js_props;
+	}
+
+	/**
+	 * Build the complete ability description and apply its final filter without changing REST schemas.
+	 *
+	 * @param string      $operation Read, create, update, write, or delete.
+	 * @param string|null $fallback Contextual query/REST description, or the normal prop description.
+	 * @param Collection|null $collection Collection override for legacy describe_field() callers.
+	 * @return string
+	 */
+	public function get_abilities_description( $operation = 'read', $fallback = null, $collection = null ) {
+		$description = null;
+
+		if ( property_exists( $this, $operation . '_abilities_description' ) ) {
+			$description = $this->{ $operation . '_abilities_description' };
+		}
+
+		if ( null === $description && in_array( $operation, array( 'create', 'update' ), true ) ) {
+			$description = $this->write_abilities_description;
+		}
+
+		if ( null === $description ) {
+			$description = null === $fallback ? $this->description : $fallback;
+		}
+
+		$description = (string) $description;
+		$collection  = null === $collection ? $this->get_collection() : $collection;
+		if ( $collection && ( $this->is_tokens || null !== $this->enum ) && in_array( 'field-options', Abilities::operations( $collection ), true ) ) {
+			$singular = $collection->get_singular_name() ?: $collection->get_name();
+			// Match the slug normalization used when Datastore registers read abilities.
+			$store_slug = sanitize_title( str_replace( '_', '-', $collection->get_namespace() ) );
+			$field_slug = sanitize_title( str_replace( '_', '-', $singular ) );
+			$description .= sprintf( ' Look up current values and labels with %s/get-%s-field-options using {"field":"%s"}.', $store_slug, $field_slug, $this->name );
+			if ( $this->is_tokens ) {
+				$description .= ' New values are also accepted.';
+			}
+		}
+
+		/**
+		 * Filter the complete ability description after fallbacks and lookup guidance.
+		 *
+		 * @param string $description Complete description, including any lookup guidance.
+		 * @param string $operation   Read, create, update, write, or delete operation.
+		 * @param Prop   $prop        Property being described.
+		 */
+		return (string) apply_filters( 'hizzle_store_prop_abilities_description', (string) $description, $operation, $this );
 	}
 
 	/**
