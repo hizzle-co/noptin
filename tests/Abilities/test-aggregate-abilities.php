@@ -99,7 +99,7 @@ class Test_Datastore_Aggregate_Abilities extends Noptin_Regression_Test_Case {
 			$wpdb->query( "DROP TEMPORARY TABLE `$table`" );
 		}
 		if ( function_exists( 'wp_unregister_ability' ) ) {
-			foreach ( array( 'list-report-payments', 'get-report-payment', 'aggregate-report-payments', 'get-report-payment-field-options', 'get-report-payment-collection-schema' ) as $slug ) {
+			foreach ( array( 'list-report-payments', 'get-report-payment', 'aggregate-report-payments', 'get-report-payment-field-options', 'get-report-payment-collection-schema', 'delete-report-payment' ) as $slug ) {
 				if ( wp_has_ability( 'noptin/' . $slug ) ) wp_unregister_ability( 'noptin/' . $slug );
 			}
 		}

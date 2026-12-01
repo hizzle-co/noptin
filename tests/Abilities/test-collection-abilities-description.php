@@ -59,9 +59,10 @@ class Test_Collection_Abilities_Description extends Noptin_Regression_Test_Case 
 		$this->assertStringStartsWith( 'List subscribers.', $description );
 		$this->assertStringContainsString( 'discover available subscriber segments', $description );
 		$this->assertSame( 1, substr_count( $description, 'noptin/list-subscribers' ) );
-		foreach ( array( 'create', 'update', 'write', 'delete' ) as $operation ) {
+		foreach ( array( 'create', 'update', 'write' ) as $operation ) {
 			$this->assertSame( 'Default.', $subscribers->get_abilities_description( $operation, 'Default.' ) );
 		}
+		$this->assertStringContainsString( 'email logs and tasks', $subscribers->get_abilities_description( 'delete', 'Default.' ) );
 		$disable_list = static function ( $operations ) { return array_diff( $operations, array( 'list' ) ); };
 		add_filter( 'noptin_read_abilities', $disable_list );
 		$this->assertSame( 'Default.', $subscribers->get_abilities_description( 'read', 'Default.' ) );

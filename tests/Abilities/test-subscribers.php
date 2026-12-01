@@ -62,7 +62,7 @@ class Test_Noptin_Subscriber_Abilities extends Noptin_Regression_Test_Case {
 			$this->assertTrue( $ability->get_meta()['mcp']['public'] );
 			wp_set_current_user( 0 );
 			// Read abilities may validate their identifier before checking collection access.
-			$input = 'get-subscriber' === $slug ? array( 'id' => 1 ) : array();
+			$input = in_array( $slug, array( 'get-subscriber', 'delete-subscriber' ), true ) ? array( 'id' => 1 ) : array();
 			$this->assertFalse( $ability->check_permissions( $input ), $slug );
 		}
 		$user = self::factory()->user->create( array( 'role' => 'subscriber' ) );
@@ -117,6 +117,27 @@ class Test_Noptin_Subscriber_Abilities extends Noptin_Regression_Test_Case {
 		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
 		$this->assertWPError( wp_get_ability( 'noptin/update-subscriber' )->validate_input( array( 'id' => 1, 'edit_url' => 'https://example.test' ) ) );
 		$this->assertWPError( wp_get_ability( 'noptin/bulk-delete-subscribers' )->validate_input( array( 'include' => array() ) ) );
+	}
+
+	/** Core deletion shares get selectors and supports both subscriber unique keys. */
+	public function test_delete_by_unique_keys() {
+		$delete = wp_get_ability( 'noptin/delete-subscriber' );
+		$this->assertSame( array_keys( wp_get_ability( 'noptin/get-subscriber' )->get_input_schema()['properties'] ), array_keys( $delete->get_input_schema()['properties'] ) );
+		$this->assertTrue( $delete->get_meta()['annotations']['destructive'] );
+		$this->assertFalse( $delete->get_meta()['annotations']['readonly'] );
+		$this->assertStringContainsString( 'email logs and tasks', $delete->get_description() );
+		foreach ( array( 'email', 'confirm_key' ) as $key ) {
+			$created = $this->create_subscriber();
+			$this->assertNotEmpty( $created[ $key ] );
+			$this->assertSame( array( 'deleted' => true ), $this->execute( 'delete-subscriber', array( $key => $created[ $key ] ) ) );
+			$this->assertFalse( noptin_get_subscriber( $created['id'] )->exists() );
+		}
+		$created = $this->create_subscriber();
+		$this->assertWPError( $delete->validate_input( array() ) );
+		$this->assertWPError( $delete->validate_input( array( 'id' => 0 ) ) );
+		$this->assertWPError( $delete->validate_input( array( 'email' => 'invalid email' ) ) );
+		$this->assertWPError( $delete->check_permissions( array( 'id' => $created['id'], 'email' => $created['email'] ) ) );
+		$this->assertTrue( noptin_get_subscriber( $created['id'] )->exists() );
 	}
 
 	/** List pagination and aggregate counts operate on the same explicit fixture selection. */

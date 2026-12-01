@@ -181,13 +181,14 @@ class Test_Task_REST_Permissions extends Noptin_Regression_Test_Case {
 		$collection = $controller->fetch_collection();
 		$original_caps = $collection->capabilities;
 		$original_type = $collection->post_type;
+		// Publishing fixtures schedules notification tasks, so keep the real task storage until they exist.
+		$author = self::factory()->user->create( array( 'role' => 'author' ) );
+		$other = self::factory()->user->create( array( 'role' => 'author' ) );
+		$owned = self::factory()->post->create( array( 'post_author' => $author ) );
+		$foreign = self::factory()->post->create( array( 'post_author' => $other ) );
 		try {
 			$collection->capabilities = array( 'edit' => 'edit_test_tasks' );
 			$collection->post_type = 'post';
-			$author = self::factory()->user->create( array( 'role' => 'author' ) );
-			$other = self::factory()->user->create( array( 'role' => 'author' ) );
-			$owned = self::factory()->post->create( array( 'post_author' => $author ) );
-			$foreign = self::factory()->post->create( array( 'post_author' => $other ) );
 			wp_set_current_user( $author );
 			$request = new WP_REST_Request( 'PATCH', '/noptin/v1/tasks' );
 			$this->assertInstanceOf( WP_Error::class, $controller->bulk_update_items_permissions_check( $request ) );

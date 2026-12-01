@@ -10,7 +10,7 @@ defined( 'ABSPATH' ) || exit;
 /** Exposes subscriber management through the WordPress Abilities API and MCP. */
 class Subscribers {
 	/**
-	 * Advertise segment discovery in subscriber read ability descriptions.
+	 * Describe subscriber segment discovery and subscriber deletion side effects.
 	 *
 	 * @param string                   $description Resolved ability description.
 	 * @param string                   $operation Ability operation.
@@ -18,10 +18,12 @@ class Subscribers {
 	 * @return string
 	 */
 	public static function describe_collection( $description, $operation, $collection ) {
+		if ( 'delete' === $operation && 'noptin_subscribers' === $collection->get_full_name() ) {
+			return trim( $description . ' Deleting a subscriber also deletes their associated email logs and tasks.' );
+		}
 		if ( ! in_array( $operation, array( 'read', 'list', 'aggregate', 'tab', 'field-options' ), true ) || 'noptin_subscribers' !== $collection->get_full_name() || ! in_array( 'list', \Hizzle\Store\Abilities::operations( $collection ), true ) ) {
 			return $description;
 		}
-
 		// Get/tab abilities have different inputs, so point every read to the list schema.
 		return trim( $description . ' To discover available subscriber segments, inspect the fields marked "subscriber segment" in the input schema of noptin/list-subscribers. Use each field\'s referenced field-options ability to retrieve its stored values and display labels.' );
 	}
@@ -121,15 +123,6 @@ class Subscribers {
 			$response_fields
 		);
 
-		self::register_tool(
-			'delete-subscriber',
-			'Delete newsletter subscriber',
-			'Permanently delete one Noptin email newsletter subscriber and their associated email logs and tasks by subscriber ID.',
-			'DELETE',
-			$id,
-			array( 'id' ),
-			$response_fields
-		);
 
 		$selection = array(
 			'include' => array(
@@ -222,7 +215,6 @@ class Subscribers {
 		$operations = array(
 			'create-subscriber'     => 'create',
 			'update-subscriber'     => 'update',
-			'delete-subscriber'     => 'delete',
 			'run-subscriber-action' => 'write',
 		);
 		if ( isset( $operations[ $name ] ) ) {

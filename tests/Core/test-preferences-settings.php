@@ -6,6 +6,9 @@ class Test_Preferences_Settings extends Noptin_Regression_Test_Case {
 	/** Save preferences URLs through REST and check their generated subscriber links. */
 	public function test_preferences_destinations() {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		// Hooks are restored between tests, but the REST server can survive from an earlier test.
+		// Reinitialize it so rest_api_init registers the settings sanitizer for this request.
+		$GLOBALS['wp_rest_server'] = null;
 		rest_get_server();
 		$subscriber = noptin_get_subscriber();
 		$subscriber->set_email( 'preferences@example.test' );
