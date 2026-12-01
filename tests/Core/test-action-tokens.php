@@ -97,7 +97,7 @@ class Test_Action_Tokens extends Noptin_Regression_Test_Case {
 		$setting = get_noptin_action_url( 'manage_preferences' );
 		$override = static function () use ( &$setting ) { return $setting; };
 		add_filter( 'get_noptin_option_manage_preferences_url', $override );
-		foreach ( array( $setting, add_query_arg( 'noptin_ns', 'manage_preferences', home_url( '/' ) ) ) as $setting ) {
+		foreach ( array( $setting, add_query_arg( 'noptin_ns', 'manage_preferences', home_url( '/' ) ), add_query_arg( 'noptin_ns', 'manage_preferences', untrailingslashit( home_url( '/' ) ) ) ) as $setting ) {
 			$request( $subscriber->get_manage_preferences_url() );
 			$assert( 'manage_preferences' === $page->get_request_action() && $data['email'] === $page->get_request_recipient()['email'], 'Saved default preferences URLs must generate personalized new tokens.' );
 		}

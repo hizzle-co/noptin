@@ -130,7 +130,7 @@ class Subscribers {
 			// Share the REST constraints without exposing PHP callbacks or injecting defaults.
 			$segment_fields[ $key ] = array_intersect_key( $definition, array_flip( array( 'type', 'description', 'enum', 'items', 'format', 'minLength', 'maxLength', 'pattern' ) ) );
 		}
-		$segment_fields['merge_tag']['minLength'] = 1;
+		$segment_fields['merge_tag']['minLength']   = 1;
 		$segment_fields['merge_tag']['description'] = 'Stable segment merge tag. The built-in tags field is protected.';
 		self::register_tool(
 			'save-subscriber-segment',
@@ -215,6 +215,7 @@ class Subscribers {
 	 */
 	private static function request( $method, $name, $response_fields, $args ) {
 		$route = '/noptin/v1/subscribers';
+
 		if ( in_array( $name, array( 'save-subscriber-segment', 'delete-subscriber-segment' ), true ) ) {
 			$route = '/' . Fields_REST_API::REST_NAMESPACE . '/' . Fields_REST_API::REST_BASE;
 			if ( 'delete-subscriber-segment' === $name ) {
@@ -222,6 +223,7 @@ class Subscribers {
 				unset( $args['merge_tag'] );
 			}
 		}
+
 		if ( isset( $args['id'] ) ) {
 			$route .= '/' . (int) $args['id'];
 			unset( $args['id'] );

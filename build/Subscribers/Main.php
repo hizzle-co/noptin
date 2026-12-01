@@ -313,12 +313,15 @@ class Main {
 				continue;
 			}
 
-			$label = ! empty( $field['label'] ) ? wp_strip_all_tags( $field['label'] ) : $merge_tag;
+			$label      = ! empty( $field['label'] ) ? wp_strip_all_tags( $field['label'] ) : $merge_tag;
+			$definition = get_noptin_custom_field( $merge_tag );
 
 			$fields[] = array(
 				'value'     => (string) $merge_tag,
 				'label'     => (string) $label,
 				'canManage' => Fields_REST_API::is_manageable_segment( $merge_tag ),
+				'type'      => $definition['type'] ?? '',
+				'visible'   => ! empty( $definition['visible'] ),
 			);
 		}
 

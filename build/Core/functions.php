@@ -161,18 +161,43 @@ function noptin_is_default_manage_preferences_url( $url ) {
 		return false;
 	}
 
+	// Extract query parameters.
 	parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $query );
-	$data = isset( $query['nv'] ) && is_string( $query['nv'] ) ? json_decode( noptin_decrypt( $query['nv'] ), true ) : null;
-	if ( ! ( ( 'manage_preferences' === ( $query['noptin_ns'] ?? '' ) && empty( $query['nv'] ) ) || array( 'noptin_ns' => 'manage_preferences' ) === $data ) ) {
+
+	// Decode encrypted action data, if present.
+	$data = null;
+
+	if ( isset( $query['nv'] ) && is_string( $query['nv'] ) ) {
+		$data = json_decode( noptin_decrypt( $query['nv'] ), true );
+	}
+
+	// Check for a plain or encrypted manage preferences action.
+	$is_plain_action = 'manage_preferences' === ( $query['noptin_ns'] ?? '' )
+		&& empty( $query['nv'] );
+
+	$is_encrypted_action = array(
+		'noptin_ns' => 'manage_preferences',
+	) === $data;
+
+	if ( ! $is_plain_action && ! $is_encrypted_action ) {
 		return false;
 	}
 
-	$action_args  = array( 'noptin_ns', 'nv', 'nte' );
-	$saved_base   = (array) wp_parse_url( remove_query_arg( $action_args, $url ) );
-	$default_base = (array) wp_parse_url( remove_query_arg( $action_args, get_noptin_action_url( 'manage_preferences' ) ) );
-	// Only normalize the root slash. Other hosts, paths, and query arguments remain custom.
+	// Remove action-specific query parameters.
+	$action_args = array( 'noptin_ns', 'nv', 'nte', 'noptin_key' );
+
+	$saved_base = (array) wp_parse_url(
+		remove_query_arg( $action_args, $url )
+	);
+
+	$default_base = (array) wp_parse_url(
+		remove_query_arg( $action_args, get_noptin_action_url( 'manage_preferences' ) )
+	);
+
+	// Normalize missing root paths.
 	$saved_base['path']   = $saved_base['path'] ?? '/';
 	$default_base['path'] = $default_base['path'] ?? '/';
+
 	return $saved_base === $default_base;
 }
 

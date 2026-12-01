@@ -231,6 +231,17 @@ JS;
 		$to_remove = array( 'wp-editor-classic-layout-styles' );
 		$to_load   = array_diff_key( $to_load, array_flip( $to_remove ) );
 
+		// The canvas is a separate document and needs Noptin's image upload styles.
+		$canvas_stylesheet = 'assets/css/style-email-editor' . ( is_rtl() ? '-rtl' : '' ) . '.css';
+		$canvas_style_path = dirname( __DIR__ ) . '/' . $canvas_stylesheet;
+		if ( file_exists( $canvas_style_path ) ) {
+			$to_load['noptin-email-editor'] = add_query_arg(
+				'ver',
+				filemtime( $canvas_style_path ),
+				plugins_url( $canvas_stylesheet, dirname( __DIR__ ) . '/Main.php' )
+			);
+		}
+
 		// Localize noptin-email-editor.
 		$current_user = wp_get_current_user();
 
