@@ -3,11 +3,53 @@
 namespace Hizzle\Noptin\Abilities;
 
 use Hizzle\Noptin\Subscribers\Fields_REST_API;
+use Hizzle\Noptin\Subscribers\Records;
 
 defined( 'ABSPATH' ) || exit;
 
 /** Exposes subscriber management through the WordPress Abilities API and MCP. */
 class Subscribers {
+
+	/**
+	 * Describe segment properties through Datastore's ability-only filter.
+	 *
+	 * @param string             $description Resolved property description.
+	 * @param string             $operation Ability operation.
+	 * @param \Hizzle\Store\Prop $prop Property being described.
+	 * @return string
+	 */
+	public static function describe_segment( $description, $operation, $prop ) {
+		if ( 'noptin_subscribers' !== $prop->collection || ( 'tags' !== $prop->name && null === $prop->enum ) ) {
+			return $description;
+		}
+
+		$segments = array_diff_key( Records::subscriber_fields( true ), array_flip( Fields_REST_API::get_skip_fields() ) );
+		if ( ! isset( $segments[ $prop->name ] ) ) {
+			return $description;
+		}
+
+		$marker = Fields_REST_API::TAGS_FIELD === $prop->name ? 'Built-in subscriber segment.' : 'Custom subscriber segment.';
+		return trim( $marker . ' ' . $description );
+	}
+
+	/**
+	 * Apply Datastore's operation descriptions and lookup guidance to subscriber inputs.
+	 *
+	 * @param array  $properties Ability input properties.
+	 * @param string $operation Create, update, write, or delete.
+	 * @return array
+	 */
+	private static function describe_fields( $properties, $operation ) {
+		$collection = noptin()->db()->store->get( 'subscribers' );
+		foreach ( $properties as $name => $property ) {
+			$prop = $collection->get_prop( $name );
+			if ( $prop ) {
+				$properties[ $name ]['description'] = $prop->get_abilities_description( $operation, $property['description'] ?? $prop->description ?? '' );
+			}
+		}
+		return $properties;
+	}
+
 	/** Register the subscriber tools with the fields configured on this site. */
 	public static function register() {
 		$collection = noptin()->db()->store->get( 'subscribers' );
@@ -26,13 +68,6 @@ class Subscribers {
 			$fields[ $name ] = array_intersect_key( $property, array_flip( array( 'type', 'description', 'format', 'items', 'enum', 'maxLength' ) ) );
 			if ( in_array( 'array', (array) $property['type'], true ) && empty( $fields[ $name ]['items'] ) ) {
 				$fields[ $name ]['items'] = array( 'type' => 'string' );
-			}
-			$prop = $collection->get_prop( $name );
-			if ( $prop && ( $prop->is_tokens || null !== $prop->enum ) && wp_has_ability( 'noptin/get-subscriber-field-options' ) ) {
-				$fields[ $name ]['description'] .= sprintf( ' Look up current values and labels with noptin/get-subscriber-field-options using {"field":"%s"}.', $name );
-			}
-			if ( $prop && $prop->is_tokens ) {
-				$fields[ $name ]['description'] .= ' New values are also accepted.';
 			}
 		}
 		$fields['email']['format'] = 'email';
@@ -164,6 +199,17 @@ class Subscribers {
 	 * @param array  $response_fields Subscriber fields exposed to callers.
 	 */
 	private static function register_tool( $name, $label, $description, $method, $properties, $required, $response_fields ) {
+		$operations = array(
+			'create-subscriber'    => 'create',
+			'update-subscriber'    => 'update',
+			'delete-subscriber'    => 'delete',
+			'run-subscriber-action' => 'write',
+		);
+		if ( isset( $operations[ $name ] ) ) {
+			$properties = self::describe_fields( $properties, $operations[ $name ] );
+		} elseif ( 'bulk-update-subscribers' === $name ) {
+			$properties['bulk_update']['properties'] = self::describe_fields( $properties['bulk_update']['properties'], 'update' );
+		}
 		$input  = array(
 			'type'                 => 'object',
 			'properties'           => $properties,
