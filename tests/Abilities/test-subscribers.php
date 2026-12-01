@@ -55,7 +55,7 @@ class Test_Noptin_Subscriber_Abilities extends Noptin_Regression_Test_Case {
 
 	/** All subscriber tools are discoverable and enforce subscriber management permissions. */
 	public function test_registration_and_permissions() {
-		foreach ( array( 'list-subscribers', 'get-subscriber', 'create-subscriber', 'update-subscriber', 'delete-subscriber', 'bulk-update-subscribers', 'bulk-delete-subscribers', 'run-subscriber-action', 'get-subscriber-tab', 'aggregate-subscribers', 'get-subscriber-field-options' ) as $slug ) {
+		foreach ( array( 'list-subscribers', 'get-subscriber', 'create-subscriber', 'update-subscriber', 'delete-subscriber', 'bulk-update-subscribers', 'bulk-delete-subscribers', 'run-subscriber-action', 'get-subscriber-tab', 'aggregate-subscribers', 'get-subscriber-field-options', 'get-subscriber-collection-schema' ) as $slug ) {
 			$ability = wp_get_ability( 'noptin/' . $slug );
 			$this->assertNotNull( $ability, $slug );
 			$this->assertTrue( $ability->get_meta()['show_in_rest'] );

@@ -99,8 +99,8 @@ class Test_Datastore_Aggregate_Abilities extends Noptin_Regression_Test_Case {
 			$wpdb->query( "DROP TEMPORARY TABLE `$table`" );
 		}
 		if ( function_exists( 'wp_unregister_ability' ) ) {
-			foreach ( array( 'list-report-payments', 'get-report-payment', 'aggregate-report-payments', 'get-report-payment-field-options' ) as $slug ) {
-				if ( wp_get_ability( 'noptin/' . $slug ) ) wp_unregister_ability( 'noptin/' . $slug );
+			foreach ( array( 'list-report-payments', 'get-report-payment', 'aggregate-report-payments', 'get-report-payment-field-options', 'get-report-payment-collection-schema' ) as $slug ) {
+				if ( wp_has_ability( 'noptin/' . $slug ) ) wp_unregister_ability( 'noptin/' . $slug );
 			}
 		}
 		parent::tear_down();
@@ -153,7 +153,7 @@ class Test_Datastore_Aggregate_Abilities extends Noptin_Regression_Test_Case {
 	public function test_discovery_validation_and_permissions() {
 		$schema = $this->ability->get_input_schema();
 		$description = $schema['properties']['join']['description'];
-		$this->assertStringContainsString( 'noptin/list-report-customers', $description );
+		$this->assertStringContainsString( 'noptin/get-report-customer-collection-schema', $description );
 		$this->assertStringContainsString( 'plans.product_id = products.id', $description );
 		$this->assertStringContainsString( 'Include plans first.', $description );
 		$this->assertStringContainsString( 'customers.', $description );
