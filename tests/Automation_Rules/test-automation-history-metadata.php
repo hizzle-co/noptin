@@ -22,6 +22,11 @@ class Noptin_History_Metadata_Action extends Hizzle\Noptin\Automation_Rules\Acti
 class Test_Automation_History_Metadata extends Noptin_Regression_Test_Case {
 	/** Verify automation history metadata using the isolated WordPress test database. */
 	public function test_run_history_preserves_execution_metadata() {
+		// Nested loop fixtures require verified Premium entitlement.
+		add_filter( 'pre_option_noptin_helper_data', static function () { return array( 'license_key' => 'history-test' ); } );
+		add_filter( 'pre_transient_noptin_license_history-test', static function () {
+			return (object) array( 'is_active' => true, 'is_active_on_site' => true, 'has_expired' => false );
+		} );
 		$admin_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $admin_id );
 		remove_all_actions( 'noptin_newsletter_campaign_published' );
@@ -69,7 +74,7 @@ class Test_Automation_History_Metadata extends Noptin_Regression_Test_Case {
 				foreach ( $pending as $task ) $task->process();
 			}
 			$tasks = Tasks::query( array( 'primary_id' => $rules, 'per_page' => 100 ) );
-			$assert( 13 === count( $tasks ), 'Both paths and nested loop iterations must run.' );
+			$this->assertCount( 13, $tasks, 'Both paths and nested loop iterations must run. ' . wp_json_encode( array_map( static function ( $task ) { return array( 'rule' => $task->get_primary_id(), 'status' => $task->get_status(), 'logs' => $task->get_logs() ); }, $tasks ) ) );
 			$labels = array();
 			foreach ( $tasks as $task ) {
 				$assert( 'complete' === $task->get_status(), 'Harmless fixture task must complete.' );

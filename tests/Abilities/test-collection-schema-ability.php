@@ -91,7 +91,7 @@ class Test_Collection_Schema_Ability extends Noptin_Regression_Test_Case {
 	public function tear_down() {
 		if ( function_exists( 'wp_unregister_ability' ) ) {
 			foreach ( array( 'record', 'item' ) as $single ) {
-				foreach ( array( "get-schema-fixture-$single-collection-schema", "list-schema-fixture-{$single}s", "get-schema-fixture-$single", "delete-schema-fixture-$single", "aggregate-schema-fixture-{$single}s", "get-schema-fixture-$single-field-options" ) as $slug ) {
+				foreach ( array( "get-schema-fixture-$single-collection-schema", "list-schema-fixture-{$single}s", "get-schema-fixture-$single", "delete-schema-fixture-$single", "create-schema-fixture-$single", "update-schema-fixture-$single", "aggregate-schema-fixture-{$single}s", "get-schema-fixture-$single-field-options" ) as $slug ) {
 					if ( wp_has_ability( 'noptin/' . $slug ) ) wp_unregister_ability( 'noptin/' . $slug );
 				}
 			}

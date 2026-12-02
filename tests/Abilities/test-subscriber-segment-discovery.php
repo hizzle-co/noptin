@@ -60,6 +60,7 @@ class Test_Subscriber_Segment_Discovery extends Noptin_Regression_Test_Case {
 		}
 		foreach ( array( 'create-subscriber', 'update-subscriber' ) as $slug ) {
 			$schema = wp_get_ability( 'noptin/' . $slug )->get_input_schema();
+			if ( 'update-subscriber' === $slug ) $schema = $schema['properties']['fields'];
 			$this->assertStringStartsWith( 'Built-in subscriber segment.', $schema['properties']['tags']['description'] );
 			$this->assertSame( 1, substr_count( $schema['properties']['tags']['description'], 'noptin/get-subscriber-field-options' ) );
 			$this->assertStringNotContainsString( 'subscriber segment.', $schema['properties']['status']['description'] );
@@ -68,6 +69,7 @@ class Test_Subscriber_Segment_Discovery extends Noptin_Regression_Test_Case {
 		$this->assertStringStartsWith( 'Built-in subscriber segment.', $bulk['properties']['bulk_update']['properties']['tags']['description'] );
 		foreach ( array( 'list-subscribers', 'aggregate-subscribers' ) as $slug ) {
 			$schema = wp_get_ability( 'noptin/' . $slug )->get_input_schema();
+			if ( 'update-subscriber' === $slug ) $schema = $schema['properties']['fields'];
 			foreach ( array( 'tags', 'tags_not' ) as $name ) {
 				$this->assertStringStartsWith( 'Built-in subscriber segment.', $schema['properties'][ $name ]['description'] );
 				$this->assertSame( 1, substr_count( $schema['properties'][ $name ]['description'], 'noptin/get-subscriber-field-options' ) );

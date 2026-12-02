@@ -18,6 +18,8 @@ abstract class Actions_Test_Case extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
+		add_filter( 'pre_option_noptin_helper_data', array( $this, 'license_options' ) );
+		add_filter( 'pre_transient_noptin_license_action-test', array( $this, 'license_response' ) );
 
 		noptin()->db()->delete_all( 'automation_rules' );
 		noptin()->db()->delete_all( 'subscribers' );
@@ -35,7 +37,19 @@ abstract class Actions_Test_Case extends WP_UnitTestCase {
 		noptin()->db()->delete_all( 'subscribers' );
 		noptin()->db()->delete_all( 'tasks' );
 
+		remove_filter( 'pre_option_noptin_helper_data', array( $this, 'license_options' ) );
+		remove_filter( 'pre_transient_noptin_license_action-test', array( $this, 'license_response' ) );
 		parent::tear_down();
+	}
+
+	/** Supply a disposable key for Premium action fixtures. @return array */
+	public function license_options() {
+		return array( 'license_key' => 'action-test' );
+	}
+
+	/** Provide verified entitlement without contacting the license service. @return object */
+	public function license_response() {
+		return (object) array( 'is_active' => true, 'is_active_on_site' => true, 'has_expired' => false );
 	}
 
 	private function register_test_action() {
@@ -83,7 +97,7 @@ abstract class Actions_Test_Case extends WP_UnitTestCase {
 			)
 		);
 		$rule->set_action_settings( $action_settings );
-		$rule->save();
+		$this->assertNotWPError( $rule->save() );
 
 		return $rule;
 	}

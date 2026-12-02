@@ -84,4 +84,25 @@ class Test_Collection_Abilities_Description extends Noptin_Regression_Test_Case 
 			$this->assertStringNotContainsString( 'discover available subscriber segments', wp_get_ability( 'noptin/' . $slug )->get_description() );
 		}
 	}
+	/** General and operation-specific metadata is declarative and the final filter remains authoritative. */
+	public function test_declarative_important_info() {
+		$collection = new Hizzle\Store\Collection( 'info_fixture', array(
+			'name' => 'records',
+			'abilities_important_info' => array(
+				'general' => array( 'shared' => 'Common guidance.', 'override' => 'General value.' ),
+				'write' => array( 'writes' => 'Shared write guidance.' ),
+				'create' => array( 'override' => 'Creation value.' ),
+				'update' => array( 'updates' => 'Preserve omitted fields.' ),
+			),
+		) );
+		$this->assertSame( 'Creation value.', $collection->get_abilities_important_info( 'create' )['override'] );
+		$this->assertSame( 'General value.', $collection->get_abilities_important_info( 'update' )['override'] );
+		$this->assertArrayNotHasKey( 'writes', $collection->get_abilities_important_info( 'read' ) );
+		$this->assertArrayNotHasKey( 'shared', $collection->get_abilities_important_info( 'update', false ) );
+		$this->assertStringContainsString( 'Shared write guidance.', $collection->get_abilities_description( 'create', 'Create.' ) );
+		$this->assertStringNotContainsString( 'General value.', $collection->get_abilities_description( 'create', 'Create.' ) );
+		$filter = static function ( $description, $operation, $actual ) use ( $collection ) { return $actual === $collection ? 'Final replacement.' : $description; };
+		add_filter( 'hizzle_store_collection_abilities_description', $filter, 20, 3 );
+		$this->assertSame( 'Final replacement.', $collection->get_abilities_description( 'create' ) );
+	}
 }

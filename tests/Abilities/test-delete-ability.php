@@ -115,7 +115,7 @@ class Test_Datastore_Delete_Ability extends Noptin_Regression_Test_Case {
 
 	/** Remove fixture ability registrations before changing enabled operations or ending a test. */
 	private function unregister_fixture() {
-		foreach ( array( 'get-delete-fixture-record', 'delete-delete-fixture-record', 'list-delete-fixture-records', 'aggregate-delete-fixture-records', 'get-delete-fixture-record-collection-schema' ) as $slug ) {
+		foreach ( array( 'get-delete-fixture-record', 'delete-delete-fixture-record', 'create-delete-fixture-record', 'update-delete-fixture-record', 'list-delete-fixture-records', 'aggregate-delete-fixture-records', 'get-delete-fixture-record-collection-schema' ) as $slug ) {
 			if ( wp_has_ability( 'noptin/' . $slug ) ) wp_unregister_ability( 'noptin/' . $slug );
 		}
 	}

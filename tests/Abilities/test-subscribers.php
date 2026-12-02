@@ -63,6 +63,7 @@ class Test_Noptin_Subscriber_Abilities extends Noptin_Regression_Test_Case {
 			wp_set_current_user( 0 );
 			// Read abilities may validate their identifier before checking collection access.
 			$input = in_array( $slug, array( 'get-subscriber', 'delete-subscriber' ), true ) ? array( 'id' => 1 ) : array();
+			if ( 'update-subscriber' === $slug ) $input = array( 'id' => 1, 'fields' => array( 'status' => 'inactive' ) );
 			$this->assertFalse( $ability->check_permissions( $input ), $slug );
 		}
 		$user = self::factory()->user->create( array( 'role' => 'subscriber' ) );
@@ -91,7 +92,7 @@ class Test_Noptin_Subscriber_Abilities extends Noptin_Regression_Test_Case {
 			$this->assertArrayHasKey( $prop->name, $by_id );
 		}
 		$this->assertNotEmpty( $by_id['edit_url'] );
-		$updated = $this->execute( 'update-subscriber', array( 'id' => $created['id'], 'first_name' => 'Updated' ) );
+		$updated = $this->execute( 'update-subscriber', array( 'id' => $created['id'], 'fields' => array( 'first_name' => 'Updated' ) ) );
 		$this->assertSame( 'Updated', $updated['first_name'] );
 		$this->assertSame( 'inactive', $updated['status'] );
 		$this->assertWPError( wp_get_ability( 'noptin/create-subscriber' )->execute( array( 'email' => $created['email'] ) ) );
@@ -115,7 +116,7 @@ class Test_Noptin_Subscriber_Abilities extends Noptin_Regression_Test_Case {
 		$result = $get->execute( $ambiguous );
 		$this->assertWPError( $result );
 		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
-		$this->assertWPError( wp_get_ability( 'noptin/update-subscriber' )->validate_input( array( 'id' => 1, 'edit_url' => 'https://example.test' ) ) );
+		$this->assertWPError( wp_get_ability( 'noptin/update-subscriber' )->validate_input( array( 'id' => 1, 'fields' => array( 'edit_url' => 'https://example.test' ) ) ) );
 		$this->assertWPError( wp_get_ability( 'noptin/bulk-delete-subscribers' )->validate_input( array( 'include' => array() ) ) );
 	}
 

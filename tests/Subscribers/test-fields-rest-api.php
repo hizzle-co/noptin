@@ -18,6 +18,8 @@ class Test_Fields_REST_API extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
+		add_filter( 'pre_option_noptin_helper_data', array( $this, 'license_options' ) );
+		add_filter( 'pre_transient_noptin_license_field-test', array( $this, 'license_response' ) );
 
 		delete_option( 'noptin_subscriber_tags' );
 		noptin()->db()->delete_all( 'subscribers' );
@@ -34,7 +36,17 @@ class Test_Fields_REST_API extends WP_UnitTestCase {
 
 		$this->created_campaign_ids = array();
 
+		remove_filter( 'pre_option_noptin_helper_data', array( $this, 'license_options' ) );
+		remove_filter( 'pre_transient_noptin_license_field-test', array( $this, 'license_response' ) );
 		parent::tear_down();
+	}
+
+	/** Supply a disposable key for tag-action fixtures. @return array */
+	public function license_options() { return array( 'license_key' => 'field-test' ); }
+
+	/** Verify Premium tag actions locally. @return object */
+	public function license_response() {
+		return (object) array( 'is_active' => true, 'is_active_on_site' => true, 'has_expired' => false );
 	}
 
 	// -------------------------------------------------------------------------
@@ -115,7 +127,7 @@ class Test_Fields_REST_API extends WP_UnitTestCase {
 			)
 		);
 
-		$rule->save();
+		$this->assertNotWPError( $rule->save() );
 		return $rule;
 	}
 

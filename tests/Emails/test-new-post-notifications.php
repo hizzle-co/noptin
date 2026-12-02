@@ -36,6 +36,9 @@ class Test_New_Post_Notifications extends Noptin_Regression_Test_Case {
 		$published_newsletters = array();
 		$licensed = true;
 		add_filter( 'pre_option_noptin_helper_data', static function () use ( &$licensed ) { return $licensed ? array( 'license_key' => 'notification-test-key' ) : array(); }, PHP_INT_MAX );
+		add_filter( 'pre_transient_noptin_license_notification-test-key', static function () {
+			return (object) array( 'is_active' => true, 'is_active_on_site' => true, 'has_expired' => false );
+		} );
 		// Preserve real newsletter publication, but stop before queueing delivery.
 		remove_all_actions( 'noptin_newsletter_campaign_published' );
 		remove_all_actions( 'noptin_send_newsletter' );

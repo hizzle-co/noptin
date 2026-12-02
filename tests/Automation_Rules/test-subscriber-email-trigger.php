@@ -153,6 +153,8 @@ class Test_Subscriber_Email_Trigger extends WP_UnitTestCase {
 			add_action( 'noptin_subscriber_status_set_to_subscribed', array( $subscriber_collection, 'subscriber_state_changed' ), 11, 2 );
 		}
 
+		// This fixture tests the later subscribed event, not pending confirmation delivery.
+		add_filter( 'noptin_should_send_double_optin_email', '__return_false' );
 		$subscriber_id = add_noptin_subscriber(
 			array(
 				'email'  => $trigger_email,
@@ -160,6 +162,7 @@ class Test_Subscriber_Email_Trigger extends WP_UnitTestCase {
 				'status' => 'pending',
 			)
 		);
+		remove_filter( 'noptin_should_send_double_optin_email', '__return_false' );
 		$subscriber    = noptin_get_subscriber( $subscriber_id );
 		$trigger_args  = function ( $args, $trigger ) use ( $rule, $subscriber_id ) {
 			// Other subscriber events (including send-stat updates) must not run this rule.
