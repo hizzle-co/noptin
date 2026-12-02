@@ -78,6 +78,20 @@ class Noptin_COM {
 	*/
 
 	/**
+	 * Whether this site has a verified active, unexpired license.
+	 *
+	 * Checks cached license-service details, fetching them when the cache is empty.
+	 * A saved key alone does not establish entitlement; verification errors return false.
+	 *
+	 * @return bool
+	 */
+	public static function has_active_license_key() {
+		$license = self::get_active_license_key( true );
+		return ! is_wp_error( $license ) && ! empty( $license->is_active )
+			&& ! empty( $license->is_active_on_site ) && empty( $license->has_expired );
+	}
+
+	/**
 	 * Returns the active license key.
 	 *
 	 * @param bool $include_details
