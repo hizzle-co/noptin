@@ -93,9 +93,13 @@ class Schema {
 								'type'        => 'VARCHAR',
 								'length'      => 12,
 								'nullable'    => false,
-								'default'     => 'subscribed',
+								'default'     => noptin_has_enabled_double_optin() ? 'pending' : 'subscribed',
 								'description' => __( "The subscriber's status.", 'newsletter-optin-box' ),
-								'enum'        => 'noptin_get_subscriber_statuses',
+
+								'create_abilities_description' => 'The subscriber status. Normally omit it to respect the site double opt-in setting; an explicit status overrides that default.',
+								'update_abilities_description' => 'The subscriber status. Omit it to preserve the existing subscription state.',
+
+								'enum' => 'noptin_get_subscriber_statuses',
 							),
 
 							'source'                   => array(
