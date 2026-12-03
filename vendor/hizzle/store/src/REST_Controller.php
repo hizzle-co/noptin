@@ -473,12 +473,7 @@ class REST_Controller extends \WP_REST_Controller {
 			}
 
 			$result = $object->save();
-
-			if ( is_wp_error( $result ) ) {
-				return $result;
-			}
-
-			return $this->get_object( $object->get_id() );
+			return is_wp_error( $result ) ? $result : $this->get_object( $object->get_id() );
 		} catch ( Store_Exception $e ) {
 			return new \WP_Error( $e->getErrorCode(), $e->getMessage(), $e->getErrorData() );
 		}
@@ -1636,8 +1631,8 @@ class REST_Controller extends \WP_REST_Controller {
 				$add_key = $name . '::add';
 				if ( isset( $item[ $add_key ] ) ) {
 					// Split string inputs independently so array values retain literal commas.
-					$base = Record::parse_list( $item[ $name ], true );
-					$add  = Record::parse_list( $item[ $add_key ], true );
+					$base             = Record::parse_list( $item[ $name ], true );
+					$add              = Record::parse_list( $item[ $add_key ], true );
 					$item[ $add_key ] = array_merge( $base, $add );
 				} else {
 					$item[ $add_key ] = $item[ $name ];

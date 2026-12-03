@@ -48,6 +48,14 @@ class Collection {
 	public $description = '';
 
 	/**
+	 * Agent guidance grouped by general, read/write, or a specific ability operation.
+	 *
+	 * Each group contains named strings. Specific entries override matching general keys.
+	 * @var array
+	 */
+	public $abilities_important_info = array();
+
+	/**
 	 * Custom meta table.
 	 *
 	 * @var bool
@@ -263,6 +271,10 @@ class Collection {
 		if ( null === $description ) {
 			$description = null === $fallback ? $this->description : $fallback;
 		}
+		$info = $this->get_abilities_important_info( $operation );
+		if ( $info ) {
+			$description = trim( $description . ' ' . implode( ' ', $info ) );
+		}
 
 		/**
 		 * Filter the final top-level ability description on every resolution.
@@ -272,6 +284,31 @@ class Collection {
 		 * @param Collection $collection Collection being described.
 		 */
 		return (string) apply_filters( 'hizzle_store_collection_abilities_description', (string) $description, $operation, $this );
+	}
+
+	/**
+	 * Resolve declarative agent instructions without affecting ordinary REST descriptions.
+	 *
+	 * @param string $operation Ability operation; general returns shared guidance only.
+	 * @param bool   $include_general Whether to include common guidance in the result.
+	 * @return array Named instruction strings.
+	 */
+	public function get_abilities_important_info( $operation = 'general', $include_general = true ) {
+		$config = $this->abilities_important_info;
+		$info   = $include_general ? (array) ( $config['general'] ?? array() ) : array();
+		$group  = null;
+		if ( in_array( $operation, array( 'create', 'update' ), true ) ) {
+			$group = 'write';
+		} elseif ( in_array( $operation, array( 'list', 'aggregate', 'tab', 'field-options' ), true ) ) {
+			$group = 'read';
+		}
+		if ( $group ) {
+			$info = array_merge( $info, (array) ( $config[ $group ] ?? array() ) );
+		}
+		if ( 'general' !== $operation ) {
+			$info = array_merge( $info, (array) ( $config[ $operation ] ?? array() ) );
+		}
+		return array_filter( $info, 'is_string' );
 	}
 
 	/**

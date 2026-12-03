@@ -80,7 +80,7 @@ class Abilities {
 	 * @return string[] Enabled write operation names.
 	 */
 	public static function write_operations( $collection ) {
-		return (array) apply_filters( $collection->get_namespace() . '_write_abilities', array( 'delete' ), $collection );
+		return (array) apply_filters( $collection->get_namespace() . '_write_abilities', array( 'create', 'update', 'delete' ), $collection );
 	}
 
 	/**
@@ -179,6 +179,28 @@ class Abilities {
 		}
 		if ( in_array( 'get', $enabled, true ) ) {
 			$this->add( 'get', "get-$single", "Get $singular", "Retrieve one $singular. Supply exactly one identifier.", $this->selectors( $collection ) );
+		}
+		if ( in_array( 'create', $enabled, true ) ) {
+			$fields   = $this->write_fields( $collection, 'create' );
+			$required = array_keys( array_filter( $fields, static function ( $field ) { return ! empty( $field['required'] ); } ) );
+			$this->add( 'create', "create-$single", "Create $singular", "Create one $singular. Omitted optional fields use the collection's creation defaults.", $fields, $required );
+		}
+		if ( in_array( 'update', $enabled, true ) ) {
+			$this->add(
+				'update',
+				"update-$single",
+				"Update $singular",
+				"Update one $singular. Supply exactly one identifier and put changes in fields. Omitted fields remain unchanged; fields can change the unique key used to select the record.",
+				$this->selectors( $collection, 'update' ) + array(
+					'fields' => array(
+						'type'                 => 'object',
+						'properties'           => $this->write_fields( $collection, 'update' ),
+						'minProperties'        => 1,
+						'additionalProperties' => false,
+					),
+				),
+				array( 'fields' )
+			);
 		}
 		if ( in_array( 'delete', $enabled, true ) ) {
 			$this->add(
@@ -286,6 +308,37 @@ class Abilities {
 	}
 
 	/**
+	 * Derive agent-writable fields from the effective REST arguments and UI exclusions.
+	 *
+	 * @param Collection $collection Collection supplying the field definitions.
+	 * @param string     $operation Create or update.
+	 * @return array Field schemas; required flags are lifted onto the create input.
+	 */
+	private function write_fields( $collection, $operation ) {
+		$method = 'create' === $operation ? \WP_REST_Server::CREATABLE : \WP_REST_Server::EDITABLE;
+		$args   = $this->controller->get_endpoint_args_for_item_schema( $method );
+		$fields = array();
+		$skip   = array_merge( $collection->hidden, $collection->ignore, array( 'id', 'metadata' ) );
+		foreach ( $args as $name => $schema ) {
+			$base = explode( '::', $name )[0];
+			$prop = $collection->get_prop( $base );
+			if ( ! $prop || $prop->readonly || $prop->is_dynamic || in_array( $base, $skip, true ) ) {
+				continue;
+			}
+			$schema['description'] = $prop->get_abilities_description( $operation, $schema['description'] ?? '' );
+			$fields[ $name ]       = $schema;
+		}
+		/**
+		 * Allow a collection to opt writable virtual properties into its agent inputs.
+		 *
+		 * @param array      $fields Agent-writable REST property schemas.
+		 * @param string     $operation Create or update.
+		 * @param Collection $collection Collection supplying the fields.
+		 */
+		return apply_filters( 'hizzle_store_collection_ability_write_fields', $fields, $operation, $collection );
+	}
+
+	/**
 	 * Get the discovery ability identifier shared by descriptions and response metadata.
 	 *
 	 * @param Collection $collection Collection being described.
@@ -341,6 +394,8 @@ class Abilities {
 			'schema'        => self::schema_ability_name( $collection ),
 			'list'          => "$store/list-$name",
 			'get'           => "$store/get-$single",
+			'create'        => "$store/create-$single",
+			'update'        => "$store/update-$single",
 			'delete'        => "$store/delete-$single",
 			'aggregate'     => "$store/aggregate-$name",
 			'field-options' => "$store/get-$single-field-options",
@@ -426,6 +481,7 @@ class Abilities {
 				'is_date_time'      => 'True for DATETIME or TIMESTAMP: the value includes a date and a time. Follow field descriptions and query formats; this flag alone does not specify timezone. Aggregate date grouping uses the configured site timezone.',
 				'is_dynamic'        => 'True means the field is computed rather than stored as a main-table column. Do not assume every readable field can be filtered or aggregated; consult query_filters and aggregatable.',
 				'field_constraints' => 'readonly describes the REST field, not the current user permissions. required_on_create comes from the REST creation schema. nullable means the value schema accepts null. multiple means the value schema accepts an array. context lists REST response contexts; record/list abilities request edit context for raw values.',
+				'writes'            => 'Create inputs come from the REST creation schema, including required fields. Update accepts exactly one identifier plus a non-empty fields object and preserves omitted fields. Hidden, ignored, readonly, dynamic and arbitrary metadata fields are excluded from agent writes. Write operations use the REST routes and their permissions, validation and sanitization; discovery does not grant write permission.',
 				'query_schema'      => 'JSON Schema for list/query inputs. query_filters lists the filters belonging to each field, including date and exclusion variants. Use only inputs advertised by the tool being called; discovery does not grant permission to execute a disabled operation.',
 				'aggregate_schema'  => 'When aggregation is enabled, this is its input JSON Schema. Aggregate several fields by adding field keys; each accepts a function or function/configuration list. COUNT with distinct:true counts unique non-null values. groupby supports fields, field lists, date parts, and aliases. extra_fields uses MIN within each group.',
 				'joins'             => 'Only registered join aliases are supported. Include requires dependencies first, then the alias in join. Use field_prefix for aggregate/groupby/extra_fields and expression_prefix in arithmetic expressions. schema_ability discovers the related collection. Joins may multiply rows and inflate sums or averages; distinct counts do not fix those sums.',
@@ -450,6 +506,13 @@ class Abilities {
 					'additionalProperties' => false,
 				)
 			);
+		}
+		$response['important_info'] = array_merge( $response['important_info'], $collection->get_abilities_important_info( 'schema' ) );
+		foreach ( $enabled as $operation ) {
+			$info = $collection->get_abilities_important_info( 'get' === $operation ? 'read' : $operation, false );
+			if ( $info ) {
+				$response['important_info']['operations'][ $operation ] = $info;
+			}
 		}
 		/**
 		 * Filter compact discovery metadata without changing ordinary REST or table schemas.
@@ -656,7 +719,7 @@ class Abilities {
 			$output_schema['properties'] = $output;
 			$output_schema['required']   = array_keys( $output );
 		}
-		if ( 'get' === $operation ) {
+		if ( in_array( $operation, array( 'get', 'create', 'update' ), true ) ) {
 			$output_schema = $this->record_schema( $collection );
 		} elseif ( 'tab' === $operation ) {
 			$output_schema['properties'] = array(
@@ -701,8 +764,20 @@ class Abilities {
 					if ( in_array( $operation, array( 'get', 'delete' ), true ) && ( ! is_array( $args ) || 1 !== count( $args ) ) ) {
 						return new \WP_Error( 'hizzle_store_invalid_identifier', 'Supply exactly one identifier.' );
 					}
+					if ( in_array( $operation, array( 'create', 'update' ), true ) ) {
+						$valid = $this->validate_write_input( $collection, $operation, $args );
+						if ( is_wp_error( $valid ) ) {
+							return $valid;
+						}
+					}
 
 					$request = $this->request( $operation, $route, $args );
+					if ( 'create' === $operation ) {
+						return true === $this->controller->create_item_permissions_check( $request );
+					}
+					if ( 'update' === $operation ) {
+						return true === $this->controller->update_item_permissions_check( $request );
+					}
 					if ( 'delete' === $operation ) {
 						return true === $this->controller->delete_item_permissions_check( $request );
 					}
@@ -718,8 +793,8 @@ class Abilities {
 					'show_in_rest' => true,
 					'mcp'          => array( 'public' => true ),
 					'annotations'  => array(
-						'readonly'    => 'delete' !== $operation,
-						'destructive' => 'delete' === $operation,
+						'readonly'    => ! in_array( $operation, array( 'create', 'update', 'delete' ), true ),
+						'destructive' => in_array( $operation, array( 'update', 'delete' ), true ),
 					),
 				),
 			)
@@ -748,6 +823,12 @@ class Abilities {
 
 		if ( in_array( $operation, array( 'get', 'delete' ), true ) && ( ! is_array( $args ) || 1 !== count( $args ) ) ) {
 			return new \WP_Error( 'hizzle_store_invalid_identifier', 'Supply exactly one identifier.' );
+		}
+		if ( in_array( $operation, array( 'create', 'update' ), true ) ) {
+			$valid = $this->validate_write_input( $collection, $operation, $args );
+			if ( is_wp_error( $valid ) ) {
+				return $valid;
+			}
 		}
 
 		if ( 'schema' === $operation ) {
@@ -781,7 +862,7 @@ class Abilities {
 			return array( 'options' => $options );
 		}
 		$request = $this->request( $operation, $route, $args );
-		if ( 'get' === $operation || 'list' === $operation ) {
+		if ( in_array( $operation, array( 'get', 'list', 'create', 'update' ), true ) ) {
 			$request->set_param( '_fields', implode( ',', wp_list_pluck( $collection->get_props(), 'name' ) ) );
 		}
 
@@ -824,7 +905,36 @@ class Abilities {
 				'total_pages'           => (int) $headers['X-WP-TotalPages'],
 			);
 		}
-		return 'get' === $operation ? $response->get_data() : array( 'results' => $response->get_data() );
+		return in_array( $operation, array( 'get', 'create', 'update' ), true ) ? $response->get_data() : array( 'results' => $response->get_data() );
+	}
+
+	/**
+	 * Keep field exclusions and selector cardinality enforced even for direct callbacks.
+	 *
+	 * @param Collection $collection Collection whose write schema is authoritative.
+	 * @param string     $operation Create or update.
+	 * @param array      $args Caller input, with update values separate from selectors.
+	 * @return true|\WP_Error Input-shape result; REST owns value and required validation.
+	 */
+	private function validate_write_input( $collection, $operation, $args ) {
+		if ( ! is_array( $args ) ) {
+			return new \WP_Error( 'hizzle_store_invalid_fields', 'Supply an object of writable fields.' );
+		}
+		$fields = $args;
+		if ( 'update' === $operation ) {
+			$selectors = array_diff_key( $args, array( 'fields' => true ) );
+			if ( 1 !== count( $selectors ) || array_diff_key( $selectors, $this->selectors( $collection, 'update' ) ) ) {
+				return new \WP_Error( 'hizzle_store_invalid_identifier', 'Supply exactly one identifier and a fields object.' );
+			}
+			$fields = $args['fields'] ?? null;
+			if ( ! is_array( $fields ) || ! $fields ) {
+				return new \WP_Error( 'hizzle_store_invalid_fields', 'Supply at least one field to update.' );
+			}
+		}
+		if ( array_diff_key( $fields, $this->write_fields( $collection, $operation ) ) ) {
+			return new \WP_Error( 'hizzle_store_invalid_fields', 'Only advertised writable fields may be supplied.' );
+		}
+		return true;
 	}
 
 	/**
@@ -837,7 +947,11 @@ class Abilities {
 	 */
 	private function request( $operation, $route, $args ) {
 		$url_params = array();
-		if ( in_array( $operation, array( 'get', 'delete' ), true ) && $args ) {
+		$fields     = 'update' === $operation ? $args['fields'] : $args;
+		if ( 'update' === $operation ) {
+			unset( $args['fields'] );
+		}
+		if ( in_array( $operation, array( 'get', 'delete', 'update' ), true ) && $args ) {
 			$key = key( $args );
 			if ( 'id' === $key ) {
 				$route     .= '/' . (int) $args['id'];
@@ -862,12 +976,18 @@ class Abilities {
 		} elseif ( 'schema' === $operation ) {
 			$route .= '/collection_schema';
 		}
-		if ( 'get' === $operation || 'list' === $operation ) {
+		if ( in_array( $operation, array( 'get', 'list' ), true ) ) {
 			$args['context'] = 'edit';
 		}
-		$request = new \WP_REST_Request( 'delete' === $operation ? 'DELETE' : 'GET', $route );
+		$method  = array( 'create' => 'POST', 'update' => 'PATCH', 'delete' => 'DELETE' )[ $operation ] ?? 'GET';
+		$request = new \WP_REST_Request( $method, $route );
 		$request->set_url_params( $url_params );
-		$request->set_query_params( $args );
+		if ( in_array( $operation, array( 'create', 'update' ), true ) ) {
+			$request->set_body_params( $fields );
+			$request->set_query_params( array( 'context' => 'edit' ) );
+		} else {
+			$request->set_query_params( $args );
+		}
 		return $request;
 	}
 
