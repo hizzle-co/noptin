@@ -308,20 +308,34 @@ class Main {
 	 * @return array{campaign: \Hizzle\Noptin\Emails\Email|false, errors: array<int, \WP_Error>}
 	 */
 	public static function get_pending_campaign_selection( $exclude = array() ) {
-		$selection = array( 'campaign' => false, 'errors' => array() );
+		$selection = array(
+			'campaign' => false,
+			'errors'   => array(),
+		);
 		do {
 			$campaigns = get_posts(
 				array(
 					'post_type'      => 'noptin-campaign',
 					'post_status'    => 'publish',
 					'posts_per_page' => 5,
-					'orderby'        => array( 'date' => 'ASC', 'ID' => 'ASC' ),
+					'orderby'        => array(
+						'date' => 'ASC',
+						'ID'   => 'ASC',
+					),
 					'fields'         => 'ids',
 					'exclude'        => $exclude,
 					'meta_query'     => array(
 						array(
-							'key'   => 'campaign_type',
-							'value' => 'newsletter',
+							// Older REST metadata handlers may omit the default newsletter value.
+							'relation' => 'OR',
+							array(
+								'key'   => 'campaign_type',
+								'value' => 'newsletter',
+							),
+							array(
+								'key'     => 'campaign_type',
+								'compare' => 'NOT EXISTS',
+							),
 						),
 						array(
 							'key'     => 'completed',
@@ -392,8 +406,16 @@ class Main {
 					'fields'         => 'ids',
 					'meta_query'     => array(
 						array(
-							'key'   => 'campaign_type',
-							'value' => 'newsletter',
+							// Match the newsletter default used by campaign loading and REST.
+							'relation' => 'OR',
+							array(
+								'key'   => 'campaign_type',
+								'value' => 'newsletter',
+							),
+							array(
+								'key'     => 'campaign_type',
+								'compare' => 'NOT EXISTS',
+							),
 						),
 						array(
 							'key'     => 'completed',

@@ -29,9 +29,10 @@ class Form {
 	 * @return bool|null
 	 */
 	public static function get_double_optin_override( $source ) {
+
 		if ( is_string( $source ) && '' !== $source && ! ctype_digit( $source ) ) {
 			/**
-			 * Filters an integration source's opt-in policy, never its submitted field values.
+			 * Filters an integration source's opt-in policy.
 			 *
 			 * @param bool|null $override True requires confirmation, false disables it, null uses global policy.
 			 * @param string    $source   Subscription source supplied by the integration.
