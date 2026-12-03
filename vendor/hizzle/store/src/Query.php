@@ -368,6 +368,26 @@ class Query {
 	}
 
 	/**
+	 * Validate and quote an aggregate result identifier.
+	 *
+	 * SQL string escaping does not protect identifiers or unquoted aliases.
+	 * Quote the complete alias with %i; dots and punctuation are literal name characters, not SQL.
+	 *
+	 * @param string $identifier Result column name.
+	 * @return string Quoted SQL identifier.
+	 * @throws Store_Exception When the result name is empty, contains NUL, or is not a string.
+	 */
+	protected function prepare_aggregate_identifier( $identifier ) {
+		global $wpdb;
+
+		if ( ! is_string( $identifier ) || '' === $identifier || false !== strpos( $identifier, "\0" ) ) {
+			throw new Store_Exception( 'query_invalid_alias', 'Invalid aggregate result alias.' );
+		}
+
+		return $wpdb->prepare( '%i', $identifier );
+	}
+
+	/**
 	 * Aggregates field data clauses.
 	 *
 	 * @since 1.0.0
@@ -420,7 +440,7 @@ class Query {
 					$case_sql = "($case_sql $math_op)";
 				}
 
-				$this->query_fields[] = "$case_sql AS " . esc_sql( $field );
+				$this->query_fields[] = "$case_sql AS " . $this->prepare_aggregate_identifier( $field );
 				continue;
 			}
 
@@ -443,7 +463,7 @@ class Query {
 						throw new Store_Exception( 'query_invalid_function', 'Invalid aggregate function configuration.' );
 					}
 
-					$as          = isset( $function['as'] ) ? esc_sql( $function['as'] ) : strtolower( $function['function'] ) . '_' . $field;
+					$as          = isset( $function['as'] ) ? $function['as'] : strtolower( $function['function'] ) . '_' . $field;
 					$query_field = isset( $function['expression'] ) ? $this->prepare_math_expression( $function['expression'], $field ) : $table_field;
 					$distinct    = ! empty( $function['distinct'] );
 					$function    = $function['function'];
@@ -457,6 +477,8 @@ class Query {
 				if ( ! in_array( $function_upper, array( 'AVG', 'COUNT', 'MAX', 'MIN', 'SUM' ), true ) ) {
 					throw new Store_Exception( 'query_invalid_function', 'Invalid aggregate function.' );
 				}
+
+				$as = $this->prepare_aggregate_identifier( $as );
 
 				if ( $distinct ) {
 					$this->query_fields[] = "$function_upper(DISTINCT $query_field) AS $as";
@@ -526,14 +548,16 @@ class Query {
 							$table_field = "WEEKDAY($local_time_table_field)";
 							break;
 						default:
-							// If an unsupported cast is provided, just use the field as is
-							$field = esc_sql( $cast );
+							// Non-date map values are custom result aliases, not SQL.
+							$field = $cast;
 							break;
 					}
 				}
 
-				$this->query_groupby .= ', `' . $field . '`';
-				$this->query_fields[] = $table_field . ' AS `' . $field . '`';
+				$field = $this->prepare_aggregate_identifier( $field );
+
+				$this->query_groupby .= ', ' . $field;
+				$this->query_fields[] = $table_field . ' AS ' . $field;
 			}
 
 			$this->query_groupby = 'GROUP BY ' . ltrim( $this->query_groupby, ',' );
@@ -556,7 +580,7 @@ class Query {
 
 				// Bypass MySQL ONLY_FULL_GROUP_BY mode by selecting any value for non-aggregated fields that are not in the GROUP BY clause.
 				// ANY_VALUE is not supported in all MySQL versions, so we use MIN.
-				$this->query_fields[] = sprintf( 'MIN(%s) as `%s`', $table_field, esc_sql( str_replace( '.', '_', $field ) ) );
+				$this->query_fields[] = sprintf( 'MIN(%s) as %s', $table_field, $this->prepare_aggregate_identifier( str_replace( '.', '_', $field ) ) );
 			}
 		}
 
