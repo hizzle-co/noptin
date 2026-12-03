@@ -156,8 +156,7 @@ class Automation_Events {
 					'category'    => $event->category,
 					'integration' => $integration,
 					'connection'  => $connection,
-					'premium'     => ! empty( $connection ) || ! empty( $event->forcePremium )
-						|| self::addon_premium( $addon, $kind . 's', $id ),
+					'premium'     => $event->requires_premium(),
 				);
 			}
 		}
@@ -167,28 +166,6 @@ class Automation_Events {
 	/** Normalize an integration or connection slug for catalog matching. @param string $slug Owner slug. */
 	private static function owner_key( $slug ) {
 		return strtolower( str_replace( array( '-', '_' ), '', $slug ) );
-	}
-
-	/** Resolve owner and event-specific plan flags from the integration catalog. */
-	private static function addon_premium( $addon, $registry, $id ) {
-		if ( 'premium' === ( $addon['plan'] ?? '' ) ) {
-			return true;
-		}
-		foreach ( $addon[ $registry ] ?? array() as $group ) {
-			foreach ( $group as $entry ) {
-				if ( $id === $entry['id'] && ! empty( $entry['premium'] ) ) {
-					return true;
-				}
-			}
-		}
-		return false;
-	}
-
-	/** Check verified site activation and expiration using the license service's cached details. */
-	private static function has_license() {
-		$license = \Noptin_COM::get_active_license_key( true );
-		return ! is_wp_error( $license ) && ! empty( $license->is_active )
-			&& ! empty( $license->is_active_on_site ) && empty( $license->has_expired );
 	}
 
 	/** List usable local registrations, optionally including Premium events. @param array $input Discovery filters. */
@@ -201,7 +178,7 @@ class Automation_Events {
 					continue;
 				}
 				if ( $event['premium'] && null === $license ) {
-					$license = self::has_license();
+					$license = \Noptin_COM::has_active_license_key();
 				}
 				$event['available'] = ! $event['premium'] || $license;
 				if ( ! $event['available'] ) {
@@ -216,13 +193,19 @@ class Automation_Events {
 		return array( 'events' => $results );
 	}
 
-	/** Check a concrete, discoverable local registration before returning its metadata. */
+	/**
+	 * Check local event availability and verified entitlement before metadata discovery.
+	 *
+	 * @param string $kind Trigger or action.
+	 * @param string $id Concrete local registration ID.
+	 * @return true|\WP_Error
+	 */
 	private static function check_event( $kind, $id ) {
 		$event = self::events( $kind, $id )[ $kind ][ $id ] ?? null;
 		if ( ! $event ) {
 			return new \WP_Error( 'noptin_unknown_event', 'This automation event is unavailable on this site.', array( 'status' => 404 ) );
 		}
-		if ( $event['premium'] && ! self::has_license() ) {
+		if ( $event['premium'] && ! \Noptin_COM::has_active_license_key() ) {
 			return new \WP_Error( 'noptin_premium_event', 'This automation event requires an active Noptin Premium license.', array( 'status' => 403 ) );
 		}
 		return true;
