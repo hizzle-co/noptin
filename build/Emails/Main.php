@@ -54,7 +54,6 @@ class Main {
 		add_filter( 'noptin_get_last_send_date', array( __CLASS__, 'filter_last_send_date' ) );
 		add_action( 'wp_after_insert_post', array( __CLASS__, 'on_save_campaign' ), 100, 4 );
 		add_filter( 'map_meta_cap', array( __CLASS__, 'map_campaign_capabilities' ), 20, 4 );
-		add_filter( 'wp_insert_post_data', array( __CLASS__, 'filter_campaign_publication' ), 10, 2 );
 		add_action( 'before_delete_post', array( __CLASS__, 'on_delete_campaign' ) );
 		add_filter( 'rest_pre_insert_noptin-campaign', array( __CLASS__, 'filter_campaign_rest_request' ), 10, 2 );
 		add_action( 'noptin_pre_load_actions_page', __NAMESPACE__ . '\Actions::init', 0 );
@@ -632,28 +631,6 @@ class Main {
 	}
 
 	/**
-	 * Keeps unauthorized non-REST campaign publications as drafts.
-	 *
-	 * @param array $data    Sanitized post data.
-	 * @param array $postarr Submitted post data, including metadata.
-	 * @return array
-	 */
-	public static function filter_campaign_publication( $data, $postarr ) {
-		if ( 'noptin-campaign' !== $data['post_type'] || ! get_current_user_id() || ! in_array( $data['post_status'], array( 'publish', 'future' ), true ) ) {
-			return $data;
-		}
-
-		$stored_type = empty( $postarr['ID'] ) ? 'newsletter' : ( get_post_meta( $postarr['ID'], 'campaign_type', true ) ?: 'newsletter' );
-		$type        = $postarr['meta_input']['campaign_type'] ?? $stored_type;
-		// Check both types so retyping cannot launder an inaccessible campaign.
-		if ( ! current_user_can_manage_noptin_campaign_type( $type ?: 'newsletter' ) || ( ! empty( $postarr['ID'] ) && ! current_user_can_manage_noptin_campaign_type( $stored_type ) ) ) {
-			$data['post_status'] = 'draft';
-		}
-
-		return $data;
-	}
-
-	/**
 	 * Fires relevant hooks after saving a campaign.
 	 *
 	 * @param int           $post_id     Post ID.
@@ -667,21 +644,8 @@ class Main {
 			return;
 		}
 
-		$type       = get_post_meta( $post_id, 'campaign_type', true ) ?: 'newsletter';
-		$can_manage = current_user_can_manage_noptin_campaign_type( $type );
-
-		// Scheduled publication runs without a logged-in user. Recheck its author's
-		// current access, rather than letting a lower-privileged scheduled write send.
-		if ( ! get_current_user_id() && $post_before && 'future' === $post_before->post_status && 'publish' === $post->post_status ) {
-			$can_manage = user_can( $post->post_author, get_noptin_campaign_type_capability( $type ) );
-		}
-
-		// wp_insert_post() does not enforce capabilities. Check before constructing
-		// Email too: legacy loading can resave or publish overdue scheduled posts.
-		if ( ! $can_manage && ( get_current_user_id() || in_array( $post->post_status, array( 'publish', 'future' ), true ) ) ) {
-			return;
-		}
-
+		// Authorize user-facing writes at their entry points. Cron and integrations
+		// also save campaigns here, and own authorization for their PHP calls.
 		$email = new Email( $post_id );
 
 		// Abort if it does not exist.
