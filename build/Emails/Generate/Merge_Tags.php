@@ -396,6 +396,8 @@ class Merge_Tags extends \Hizzle\Noptin\Core\Dynamic_Content_Tags {
 		$query = array(
 			'numberposts'         => ! empty( $args['limit'] ) ? intval( $args['limit'] ) : 10,
 			'post_type'           => $post_type,
+			// Keep protected posts out of legacy digests, as with collection lists.
+			'has_password'        => false,
 			'ignore_sticky_posts' => true,
 			'suppress_filters'    => true,
 		);
