@@ -11,6 +11,35 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Custom Ninja Forms Action.
  */
 class Action extends \NF_Abstracts_Action {
+	/**
+	 * Removes subscription state and source keys from public field maps and values.
+	 *
+	 * @param array $fields Subscriber field definitions or submitted values.
+	 * @return array
+	 */
+	public static function remove_protected_subscriber_fields( $fields ) {
+		// Datastore suffixes must not provide an alternate way to set protected properties.
+		return array_diff_key(
+			$fields,
+			array_fill_keys(
+				array(
+					'status',
+					'status::add',
+					'status::remove',
+					'confirmed',
+					'confirmed::add',
+					'confirmed::remove',
+					'active',
+					'active::add',
+					'active::remove',
+					'source',
+					'source::add',
+					'source::remove',
+				),
+				true
+			)
+		);
+	}
 
 	/**
 	 * @var string
@@ -75,8 +104,9 @@ class Action extends \NF_Abstracts_Action {
 
 		);
 
-		foreach ( get_editable_noptin_subscriber_fields() as $key => $field ) {
+		$subscriber_fields = self::remove_protected_subscriber_fields( get_editable_noptin_subscriber_fields() );
 
+		foreach ( $subscriber_fields as $key => $field ) {
 			$map_fields[] = array(
 				'name'  => $key,
 				'label' => empty( $field['label'] ) ? $field['description'] : $field['label'],
@@ -115,6 +145,8 @@ class Action extends \NF_Abstracts_Action {
 		$noptin_fields = apply_filters( 'noptin_ninja_forms_integration_new_subscriber_fields', $noptin_fields );
 
 		// Register the subscriber.
+		$noptin_fields           = self::remove_protected_subscriber_fields( $noptin_fields );
+		$noptin_fields['source'] = 'Ninja Forms';
 		add_noptin_subscriber( $noptin_fields );
 
 		// Return subscriber data.

@@ -12,6 +12,35 @@ defined( 'ABSPATH' ) || exit;
  */
 
 class Action extends \ElementorPro\Modules\Forms\Classes\Action_Base {
+	/**
+	 * Removes subscription state and source keys from public field maps and values.
+	 *
+	 * @param array $fields Subscriber field definitions or submitted values.
+	 * @return array
+	 */
+	public static function remove_protected_subscriber_fields( $fields ) {
+		// Datastore suffixes must not provide an alternate way to set protected properties.
+		return array_diff_key(
+			$fields,
+			array_fill_keys(
+				array(
+					'status',
+					'status::add',
+					'status::remove',
+					'confirmed',
+					'confirmed::add',
+					'confirmed::remove',
+					'active',
+					'active::add',
+					'active::remove',
+					'source',
+					'source::add',
+					'source::remove',
+				),
+				true
+			)
+		);
+	}
 
 	/**
 	 * Get Name
@@ -65,6 +94,8 @@ class Action extends \ElementorPro\Modules\Forms\Classes\Action_Base {
 		 */
 		$subscriber = apply_filters( 'noptin_elementor_forms_subscriber_details', $subscriber, $record, $ajax_handler );
 
+		$subscriber           = self::remove_protected_subscriber_fields( $subscriber );
+		$subscriber['source'] = 'Elementor';
 		add_noptin_subscriber( wp_unslash( $subscriber ) );
 	}
 
@@ -158,8 +189,9 @@ class Action extends \ElementorPro\Modules\Forms\Classes\Action_Base {
 
 		);
 
-		foreach ( get_editable_noptin_subscriber_fields() as $key => $field ) {
+		$subscriber_fields = self::remove_protected_subscriber_fields( get_editable_noptin_subscriber_fields() );
 
+		foreach ( $subscriber_fields as $key => $field ) {
 			$map_fields[] = array(
 				'remote_id'       => $key,
 				'remote_label'    => empty( $field['label'] ) ? $field['description'] : $field['label'],

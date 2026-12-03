@@ -13,6 +13,35 @@ if ( ! defined( 'ABSPATH' ) ) {
  * @since 2.1.0
  */
 class Main extends \Hizzle\Noptin\Integrations\Form_Integration {
+	/**
+	 * Removes subscription state and source keys from public field maps and values.
+	 *
+	 * @param array $fields Subscriber field definitions or submitted values.
+	 * @return array
+	 */
+	public static function remove_protected_subscriber_fields( $fields ) {
+		// Datastore suffixes must not provide an alternate way to set protected properties.
+		return array_diff_key(
+			$fields,
+			array_fill_keys(
+				array(
+					'status',
+					'status::add',
+					'status::remove',
+					'confirmed',
+					'confirmed::add',
+					'confirmed::remove',
+					'active',
+					'active::add',
+					'active::remove',
+					'source',
+					'source::add',
+					'source::remove',
+				),
+				true
+			)
+		);
+	}
 
 	/**
 	 * @var string
@@ -272,7 +301,9 @@ class Main extends \Hizzle\Noptin\Integrations\Form_Integration {
 							)
 						);
 
-					foreach ( get_editable_noptin_subscriber_fields() as $key => $field ) {
+					$subscriber_fields = self::remove_protected_subscriber_fields( get_editable_noptin_subscriber_fields() );
+
+					foreach ( $subscriber_fields as $key => $field ) {
 						wpforms_panel_field(
 							'select',
 							'settings',
@@ -386,6 +417,8 @@ class Main extends \Hizzle\Noptin\Integrations\Form_Integration {
 		}
 
 		// Add subscriber.
+		$prepared           = self::remove_protected_subscriber_fields( $prepared );
+		$prepared['source'] = 'WPForms';
 		add_noptin_subscriber( $prepared );
 	}
 

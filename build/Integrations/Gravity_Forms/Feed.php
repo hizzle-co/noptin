@@ -13,6 +13,35 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Custom Gravity Forms Feed.
  */
 class Feed extends \GFFeedAddOn {
+	/**
+	 * Removes subscription state and source keys from public field maps and values.
+	 *
+	 * @param array $fields Subscriber field definitions or submitted values.
+	 * @return array
+	 */
+	public static function remove_protected_subscriber_fields( $fields ) {
+		// Datastore suffixes must not provide an alternate way to set protected properties.
+		return array_diff_key(
+			$fields,
+			array_fill_keys(
+				array(
+					'status',
+					'status::add',
+					'status::remove',
+					'confirmed',
+					'confirmed::add',
+					'confirmed::remove',
+					'active',
+					'active::add',
+					'active::remove',
+					'source',
+					'source::add',
+					'source::remove',
+				),
+				true
+			)
+		);
+	}
 
 	/**
 	 * Contains an instance of this class, if available.
@@ -105,8 +134,9 @@ class Feed extends \GFFeedAddOn {
 
 		$map_fields = array();
 
-		foreach ( get_editable_noptin_subscriber_fields() as $key => $field ) {
+		$subscriber_fields = self::remove_protected_subscriber_fields( get_editable_noptin_subscriber_fields() );
 
+		foreach ( $subscriber_fields as $key => $field ) {
 			$map_field = array(
 				'name'  => $key,
 				'label' => empty( $field['label'] ) ? $field['description'] : $field['label'],
@@ -249,6 +279,8 @@ class Feed extends \GFFeedAddOn {
 		$subscriber = apply_filters( 'noptin_gravity_forms_integration_new_subscriber_fields', $subscriber, $this );
 
 		// Register the subscriber.
+		$subscriber           = self::remove_protected_subscriber_fields( $subscriber );
+		$subscriber['source'] = 'Gravity Forms';
 		add_noptin_subscriber( $subscriber );
 	}
 }
