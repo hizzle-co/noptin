@@ -2771,16 +2771,30 @@ function is_noptin_test_site() {
 }
 
 /**
- * Returns the Black Friday sale cutoff in the site's timezone.
+ * Returns the inclusive Black Friday sale start in UTC.
  *
- * @return DateTimeImmutable Cyber Monday at 23:59:59 in the current year.
+ * @return DateTimeImmutable Sunday before Thanksgiving at 10:00 UTC in the current year.
+ */
+function noptin_get_black_friday_sale_start() {
+	$now = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+
+	return $now->modify( 'fourth thursday of november ' . $now->format( 'Y' ) )
+		->modify( '-3 days' )
+		->modify( '-14 hours' );
+}
+
+/**
+ * Returns the exclusive Black Friday sale cutoff in UTC.
+ *
+ * @return DateTimeImmutable Friday after Cyber Monday at 00:00 UTC in the current year.
  */
 function noptin_get_black_friday_sale_end() {
-	$now = new DateTimeImmutable( 'now', wp_timezone() );
+	$now = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
 
 	return $now->modify( 'fourth thursday of november ' . $now->format( 'Y' ) )
 		->modify( 'next monday' )
-		->setTime( 23, 59, 59 );
+		->modify( '+4 days' )
+		->setTime( 0, 0 );
 }
 
 /**
@@ -2800,26 +2814,12 @@ function noptin_should_show_black_friday_sale_notice() {
 		return false;
 	}
 
-	$tz   = wp_timezone();
-	$now  = new DateTime( 'now', $tz );
-	$year = $now->format( 'Y' );
-
-	// Thanksgiving: Fourth Thursday of November.
-	$thanksgiving = new DateTime(
-		"fourth thursday of november $year",
-		$tz
-	);
-
-	// Sale starts Monday before Thanksgiving at 00:01.
-	$start = ( clone $thanksgiving )
-	->modify( '-3 days' )
-	->setTime( 0, 1 );
-
-	// Sale ends Cyber Monday at 23:59:59.
-	$end = noptin_get_black_friday_sale_end();
+	$now   = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+	$start = noptin_get_black_friday_sale_start();
+	$end   = noptin_get_black_friday_sale_end();
 
 	// Check whether the sale is active.
-	$is_within_period = $now >= $start && $now <= $end;
+	$is_within_period = $now >= $start && $now < $end;
 
 	return apply_filters( 'noptin_show_black_friday_sale_notice', $is_within_period );
 }
