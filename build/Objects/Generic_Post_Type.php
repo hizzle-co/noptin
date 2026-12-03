@@ -815,7 +815,8 @@ class Generic_Post_Type extends Post_Type {
 			$post = get_page_by_path( $args['id'], OBJECT, $this->type );
 		}
 
-		if ( ! $post ) {
+		// Numeric IDs must stay within this collection, just like slug lookups.
+		if ( ! $post || $this->type !== $post->post_type ) {
 			return new \WP_Error( 'noptin_post_not_found', 'Post not found.' );
 		}
 
