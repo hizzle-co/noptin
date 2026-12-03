@@ -22,13 +22,24 @@ defined( 'ABSPATH' ) || exit;
 class Form {
 
 	/**
-	 * Returns a saved form's opt-in override, or null to inherit global behavior.
+	 * Returns a form or integration's opt-in override, or null to inherit global behavior.
 	 * Read persisted settings only; public submission/config values are not policy.
 	 *
 	 * @param mixed $source Subscriber source.
 	 * @return bool|null
 	 */
 	public static function get_double_optin_override( $source ) {
+		if ( is_string( $source ) && '' !== $source && ! ctype_digit( $source ) ) {
+			/**
+			 * Filters an integration source's opt-in policy, never its submitted field values.
+			 *
+			 * @param bool|null $override True requires confirmation, false disables it, null uses global policy.
+			 * @param string    $source   Subscription source supplied by the integration.
+			 */
+			$override = apply_filters( 'noptin_source_double_optin_override', null, $source );
+			return is_bool( $override ) ? $override : null;
+		}
+
 		if ( ! is_scalar( $source ) || ! ctype_digit( (string) $source ) || 'noptin-form' !== get_post_type( (int) $source ) ) {
 			return null;
 		}
