@@ -47,6 +47,82 @@ class Test_Loop_Action extends Actions_Test_Case {
 		$this->assertSame( 'Loop person', $label->invoke( $action, $person, $users ) );
 	}
 
+	/** Collection values survive nested task serialization and resolve anew for each iteration. */
+	public function test_nested_collection_children_resolve_current_items_and_filters() {
+		$actions = \Hizzle\Noptin\Automation_Rules\Actions\Main::$actions;
+		\Hizzle\Noptin\Automation_Rules\Actions\Main::add( new Test_Loop_Settings_Action() );
+		Test_Loop_Settings_Action::$values = array();
+		$titles = array( 'First [[loop_literal]]', 'Second &#091;literal&#093;' );
+		$ids = array();
+		foreach ( $titles as $title ) {
+			$ids[] = self::factory()->post->create( array( 'post_title' => $title, 'post_status' => 'publish' ) );
+		}
+		try {
+			$outer = $this->create_rule( 'loop', array( 'loop_over' => 'post', 'max_iterations' => 2, 'post' => array( 'post__in' => $ids, 'orderby' => 'ID', 'order' => 'ASC' ) ) );
+			$outer_prefix = $outer->get_meta( 'uuid' ) ?: $outer->get_id();
+			$inner = $this->create_rule( 'loop', array( 'loop_over' => 'post', 'max_iterations' => 1, 'post' => array( 'post__in' => array( '[[' . $outer_prefix . '.post.id]]' ) ) ), $outer->get_id() );
+			$inner_prefix = $inner->get_meta( 'uuid' ) ?: $inner->get_id();
+			$settings = array(
+				'outer' => '[[' . $outer_prefix . '.post.title]]',
+				'inner' => '[[' . $inner_prefix . '.post.title]]',
+				'index' => '[[' . $outer_prefix . '.index]]',
+			);
+			$body = $this->create_rule( 'loop_settings_fixture', $settings, $inner->get_id() );
+			$descendant = $this->create_rule( 'loop_settings_fixture', $settings, $body->get_id() );
+			$this->run_rule( $outer );
+			$this->drain_pending_automation_tasks();
+			$this->assertCount( 4, Test_Loop_Settings_Action::$values );
+			foreach ( array( $body->get_id(), $descendant->get_id() ) as $rule_id ) {
+				$runs = array_values( array_filter( Test_Loop_Settings_Action::$values, static function ( $run ) use ( $rule_id ) { return $run['rule_id'] === $rule_id; } ) );
+				$this->assertCount( 2, $runs );
+				$this->assertEqualsCanonicalizing( $titles, array_column( $runs, 'outer' ) );
+				foreach ( $runs as $run ) {
+					$this->assertSame( $run['outer'], $run['inner'], 'Inner filters must select the current outer collection item.' );
+					$this->assertSame( (string) array_search( $run['outer'], $titles, true ), $run['index'] );
+				}
+			}
+			$this->assertSame( $settings, array_intersect_key( $body->get_action_settings( 'edit' ), $settings ) );
+		} finally {
+			\Hizzle\Noptin\Automation_Rules\Actions\Main::$actions = $actions;
+			Test_Loop_Settings_Action::$values = array();
+		}
+	}
+
+	/** Batched people loops use serializable IDs and the editor prefix, not the collection alias. */
+	public function test_people_collection_tags_reach_nested_children() {
+		$actions = \Hizzle\Noptin\Automation_Rules\Actions\Main::$actions;
+		\Hizzle\Noptin\Automation_Rules\Actions\Main::add( new Test_Loop_Settings_Action() );
+		Test_Loop_Settings_Action::$values = array();
+		$original = \Hizzle\Noptin\Objects\Store::get( 'user' );
+		$users = clone $original;
+		$users->can_list = true;
+		$users->email_sender_options = 'wp_users_options';
+		$users->smart_tags_prefix = 'person_alias';
+		\Hizzle\Noptin\Objects\Store::add( $users );
+		$emails = array( 'loop-person-one@example.test', 'loop-person-two@example.test' );
+		$ids = array();
+		foreach ( $emails as $email ) { $ids[] = self::factory()->user->create( array( 'user_email' => $email ) ); }
+		$recipients = static function ( $batch, $campaign, $options, $size, $offset ) use ( $ids ) { return 0 === $offset ? $ids : array(); };
+		add_filter( 'noptin_user_newsletter_recipients', $recipients, 100, 5 );
+		add_filter( 'noptin_email_editor_objects', array( $users, 'register_object' ), 100 );
+		try {
+			$outer = $this->create_rule( 'loop', array( 'loop_over' => 'user', 'max_iterations' => 2 ) );
+			$prefix = $outer->get_meta( 'uuid' ) ?: $outer->get_id();
+			$inner = $this->create_rule( 'loop', array( 'loop_over' => 'numbers', 'number_start' => 1, 'number_end' => 1 ), $outer->get_id() );
+			$body = $this->create_rule( 'loop_settings_fixture', array( 'outer' => '[[' . $prefix . '.user.email]]' ), $inner->get_id() );
+			$this->run_rule( $outer );
+			$this->drain_pending_automation_tasks();
+			$this->assertCount( 2, Test_Loop_Settings_Action::$values );
+			$this->assertEqualsCanonicalizing( $emails, array_column( Test_Loop_Settings_Action::$values, 'outer' ) );
+		} finally {
+			remove_filter( 'noptin_user_newsletter_recipients', $recipients, 100 );
+			remove_filter( 'noptin_email_editor_objects', array( $users, 'register_object' ), 100 );
+			\Hizzle\Noptin\Objects\Store::add( $original );
+			\Hizzle\Noptin\Automation_Rules\Actions\Main::$actions = $actions;
+			Test_Loop_Settings_Action::$values = array();
+		}
+	}
+
 	public function test_loop_action_loops_over_number_range() {
 		list( $loop ) = $this->create_loop_with_body(
 			array(
@@ -114,6 +190,12 @@ class Test_Loop_Action extends Actions_Test_Case {
 
 		$this->assertCount( 2, Test_Spy_Action::$runs );
 		$this->assertArrayHasKey( 'provided_collections', Test_Spy_Action::$runs[0]['args'] );
+		foreach ( Test_Spy_Action::$runs as $run ) {
+			$provided = $run['args']['provided_collections'][0];
+			$this->assertSame( 'subscribers', $provided['type'] );
+			$this->assertIsNumeric( $provided['item'] );
+			$this->assertStringEndsWith( '.subscribers', $provided['prefix'] );
+		}
 		$this->assert_extra_arg_values( Test_Spy_Action::$runs[0], array( 0 ) );
 		$this->assert_extra_arg_values( Test_Spy_Action::$runs[1], array( 1 ) );
 	}
@@ -180,5 +262,19 @@ class Test_Loop_Action extends Actions_Test_Case {
 		$this->assertSame( $body->get_id(), $run_ids[0] );
 		$this->assertSame( $body->get_id(), $run_ids[1] );
 		$this->assertNotSame( $body->get_id(), $run_ids[2] );
+	}
+}
+
+/** Capture settings through the normal action wrapper without performing an external operation. */
+class Test_Loop_Settings_Action extends Test_Spy_Action {
+	public static $values = array();
+	/** @inheritdoc */
+	public function get_id() { return 'loop_settings_fixture'; }
+	/** @inheritdoc */
+	public function get_settings() { return array( 'outer' => array(), 'inner' => array(), 'index' => array() ); }
+	/** @inheritdoc */
+	public function run( $subject, $rule, $args ) {
+		self::$values[] = array( 'rule_id' => $rule->get_id() ) + $rule->get_action_settings();
+		return true;
 	}
 }

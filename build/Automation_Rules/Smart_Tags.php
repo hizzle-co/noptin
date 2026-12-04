@@ -137,7 +137,11 @@ class Smart_Tags extends \Hizzle\Noptin\Core\Dynamic_Content_Tags {
 				continue;
 			}
 
-			if ( is_numeric( $prefix ) ) {
+			// Loops provide the exact editor prefix, which uses the collection type.
+			// Other callers can retain the older keyed-prefix/default-prefix forms.
+			if ( is_array( $provided ) && isset( $provided['prefix'] ) ) {
+				$prefix = $provided['prefix'];
+			} elseif ( is_numeric( $prefix ) ) {
 				$prefix = true;
 			} else {
 				$prefix = $prefix . '.' . $collection->smart_tags_prefix;
