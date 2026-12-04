@@ -350,7 +350,7 @@ class HTML_To_Text {
 		$text = ltrim( $text, "\n" );
 
 		if ( 0 < $this->options['width'] ) {
-			$text = wordwrap( $text, $this->options['width'] );
+			$text = \Hizzle\Noptin\Core\Dynamic_Content_Tags::wordwrap_literals( $text, $this->options['width'] );
 		}
 	}
 
