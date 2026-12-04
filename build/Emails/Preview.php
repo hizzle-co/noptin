@@ -167,6 +167,9 @@ class Preview {
 			wp_die( esc_html( $preview->get_error_message() ) );
 		}
 
+		// Finalize only after generation and any template-plugin processing.
+		$preview = \Hizzle\Noptin\Core\Dynamic_Content_Tags::restore_literals( $preview );
+
 		if ( 'preview' === self::$mode ) {
 			$skip_reason = self::$simulation ? self::get_skip_reason( self::$campaign, $empty_before, $not_empty_before ) : '';
 			if ( $skip_reason ) {
