@@ -755,7 +755,7 @@ class Loop extends Action {
 	 */
 	private function replace_smart_tags( $value, $smart_tags ) {
 		if ( isset( $smart_tags ) && is_callable( array( $smart_tags, 'replace_in_content' ) ) ) {
-			return $smart_tags->replace_in_content( $value );
+			return \Hizzle\Noptin\Core\Dynamic_Content_Tags::restore_literals( $smart_tags->replace_in_content( $value ) );
 		}
 
 		return $value;
