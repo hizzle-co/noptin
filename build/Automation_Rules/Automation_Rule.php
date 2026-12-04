@@ -15,6 +15,9 @@ defined( 'ABSPATH' ) || exit;
  */
 class Automation_Rule extends \Hizzle\Store\Record {
 
+	/** @var array|null Parser and resolved settings belonging to this execution. */
+	public $parse_action_settings_context = null;
+
 	/**
 	 * Are we creating a new rule?
 	 * @var bool
@@ -81,9 +84,9 @@ class Automation_Rule extends \Hizzle\Store\Record {
 	 * @param string $key The setting key.
 	 * @return mixed|null
 	 */
-	public function get_action_setting( $key ) {
+	public function get_action_setting( $key, $context = 'view' ) {
 
-		$settings = $this->get_action_settings();
+		$settings = $this->get_action_settings( $context );
 		return isset( $settings[ $key ] ) ? $settings[ $key ] : null;
 	}
 
@@ -95,7 +98,64 @@ class Automation_Rule extends \Hizzle\Store\Record {
 	 */
 	public function get_action_settings( $context = 'view' ) {
 		$value = $this->get_prop( 'action_settings', $context );
-		return is_array( $value ) ? $value : array();
+		$value = is_array( $value ) ? $value : array();
+
+		if ( 'view' !== $context || null === $this->parse_action_settings_context ) {
+			return $value;
+		}
+
+		// Parse action merge tags.
+		if ( ! array_key_exists( 'resolved', $this->parse_action_settings_context ) ) {
+			if ( isset( $this->parse_action_settings_context['normalizer'] ) ) {
+				$value = call_user_func( $this->parse_action_settings_context['normalizer'], $value );
+			}
+			$parser = $this->parse_action_settings_context['parser'];
+			$default = $this->parse_action_settings_context['method'];
+			$methods = $this->parse_action_settings_context['methods'];
+			foreach ( $value as $key => $setting ) {
+				$value[ $key ] = $this->resolve_action_setting( $setting, $parser, $methods[ $key ] ?? $default );
+			}
+			$this->parse_action_settings_context['resolved'] = $value;
+		}
+
+		return $this->parse_action_settings_context['resolved'];
+	}
+
+	/**
+	 * Decode JSON settings before resolving their values, preserving array keys.
+	 * @param mixed $value Saved setting or decoded JSON value.
+	 * @param object $parser Current event parser.
+	 * @param string $method Replacement escaping method.
+	 * @return mixed Resolved setting.
+	 */
+	private function resolve_action_setting( $value, $parser, $method ) {
+		if ( is_string( $value ) ) {
+			$decoded = json_decode( $value, true );
+			if ( JSON_ERROR_NONE === json_last_error() ) {
+				$value = $decoded;
+			}
+		}
+		if ( is_array( $value ) ) {
+			foreach ( $value as $key => $item ) {
+				$value[ $key ] = $this->resolve_action_setting( $item, $parser, $method );
+			}
+			return $value;
+		}
+		return is_string( $value ) ? \Hizzle\Noptin\Core\Dynamic_Content_Tags::restore_literals( $parser->$method( $value ) ) : $value;
+	}
+
+	/**
+	 * Resolve implicit action data using the current execution's parser.
+	 * @param string $value Template for an implicit event field.
+	 * @param string $method Replacement escaping method.
+	 * @return string Literal event value, or the template outside execution.
+	 */
+	public function resolve_action_value( $value, $method = 'replace_in_content' ) {
+		if ( null === $this->parse_action_settings_context ) {
+			return $value;
+		}
+		$parser = $this->parse_action_settings_context['parser'];
+		return \Hizzle\Noptin\Core\Dynamic_Content_Tags::restore_literals( $parser->$method( $value ) );
 	}
 
 	/**
@@ -106,6 +166,9 @@ class Automation_Rule extends \Hizzle\Store\Record {
 	public function set_action_settings( $value ) {
 		$value = empty( $value ) ? array() : maybe_unserialize( $value );
 		$value = is_array( $value ) ? $value : array();
+		if ( null !== $this->parse_action_settings_context ) {
+			unset( $this->parse_action_settings_context['resolved'] );
+		}
 		$this->set_prop( 'action_settings', $value );
 		$this->sanitize_action_settings();
 	}
@@ -430,6 +493,11 @@ class Automation_Rule extends \Hizzle\Store\Record {
 	 * @return int|\WP_Error
 	 */
 	public function save() {
+		$valid = $this->validate_rule();
+		if ( is_wp_error( $valid ) ) {
+			return $valid;
+		}
+
 		$this->set_updated_at( time() );
 
 		if ( ! $this->get_id() ) {
@@ -450,11 +518,57 @@ class Automation_Rule extends \Hizzle\Store\Record {
 		// And vice versa.
 		foreach ( $this->get_children() as $child_rule ) {
 			if ( self::mirror_to_parent( $child_rule, $this ) ) {
-				$child_rule->save();
+				$result = $child_rule->save();
+				if ( is_wp_error( $result ) ) {
+					return $result;
+				}
 			}
 		}
 
 		return parent::save();
+	}
+
+	/**
+	 * Check effective events before writes or parent status propagation can enable Premium work.
+	 *
+	 * @return true|\WP_Error
+	 */
+	private function validate_rule() {
+		$trigger = $this->get_trigger();
+		$parent  = $this->get_parent_id();
+		$seen    = $this->get_id() ? array( $this->get_id() => true ) : array();
+		while ( $parent ) {
+			if ( isset( $seen[ $parent ] ) ) {
+				return new \WP_Error( 'noptin_invalid_rule_parent', 'Automation rules cannot contain circular parent relationships.', array( 'status' => 400 ) );
+			}
+			$seen[ $parent ] = true;
+			$record          = noptin_get_automation_rule( $parent );
+			if ( is_wp_error( $record ) || ! $record->exists() ) {
+				return new \WP_Error( 'noptin_invalid_rule_parent', 'The parent automation rule does not exist.', array( 'status' => 400 ) );
+			}
+			// save() mirrors the parent's trigger onto this rule after validation.
+			$trigger = $record->get_trigger();
+			$parent  = $record->get_parent_id();
+		}
+
+		$premium = $trigger && $trigger->requires_premium();
+		$pending = array( $this );
+		$seen    = array();
+		while ( $pending ) {
+			$record = array_pop( $pending );
+			$id     = $record->get_id();
+			if ( $id && isset( $seen[ $id ] ) ) {
+				return new \WP_Error( 'noptin_invalid_rule_parent', 'Automation rules cannot contain circular parent relationships.', array( 'status' => 400 ) );
+			}
+			$seen[ $id ] = true;
+			$action      = $record->get_action();
+			$premium     = $premium || ( $action && $action->requires_premium() );
+			$pending     = array_merge( $pending, $record->get_children() );
+		}
+		if ( $premium && ! \Noptin_COM::has_active_license_key() ) {
+			return new \WP_Error( 'noptin_premium_event', 'This automation requires an active Noptin Premium license on this site.', array( 'status' => 403 ) );
+		}
+		return true;
 	}
 
 	/**
@@ -563,7 +677,7 @@ class Automation_Rule extends \Hizzle\Store\Record {
 
 		$action_settings = apply_filters( 'noptin_automation_rule_action_settings_' . $action->get_id(), $action->get_settings(), $this, $action );
 		$action_settings = apply_filters( 'noptin_automation_rule_action_settings', $action_settings, $this, $action );
-		$settings        = $this->prepare_settings( $this->get_action_settings(), $action_settings );
+		$settings        = $this->prepare_settings( $this->get_action_settings( 'edit' ), $action_settings );
 
 		// Set the sanitized settings.
 		$this->set_prop( 'action_settings', $settings );
@@ -660,7 +774,15 @@ class Automation_Rule extends \Hizzle\Store\Record {
 	 */
 	public function get_data( $context = 'view' ) {
 
-		$prepared = parent::get_data( $context );
+		// Editor serialization must never evaluate action templates or invoke callbacks.
+		$execution_context = $this->parse_action_settings_context;
+		$this->parse_action_settings_context = null;
+		try {
+			$prepared = parent::get_data( $context );
+		} finally {
+			$this->parse_action_settings_context = $execution_context;
+		}
+		$prepared['action_settings'] = $this->get_action_settings( 'edit' );
 		$settings = array();
 		$trigger  = $this->get_trigger();
 		if ( ! empty( $trigger ) ) {
@@ -947,7 +1069,7 @@ class Automation_Rule extends \Hizzle\Store\Record {
 				'trigger_id'       => $this->get_trigger_id(),
 				'trigger_settings' => $this->get_trigger_settings(),
 				'action_id'        => $this->get_action_id(),
-				'action_settings'  => $this->get_action_settings(),
+				'action_settings'  => $this->get_action_settings( 'edit' ),
 			);
 
 			return $map;
