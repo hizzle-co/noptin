@@ -461,7 +461,8 @@ class Loop extends Action {
 		}
 
 		$max     = max( 0, (int) $rule->get_action_setting( 'max_iterations' ) );
-		$filters = $this->prepare_collection_filters( $rule->get_action_setting( $collection->type ), $args );
+		$filters = $rule->get_action_setting( $collection->type );
+		$filters = is_array( $filters ) ? $filters : array();
 
 		if ( $this->uses_email_sender_filters( $collection ) ) {
 			$this->loop_people_collection( $subject, $trigger, $body, $rule, $args, $collection, $filters, $max );
@@ -499,6 +500,7 @@ class Loop extends Action {
 			throw new \Exception( sprintf( 'Failed to retrieve items for collection type: %s', esc_html( $type ) ) );
 		}
 
+		// Keep the editor's loop-specific prefix and a serializable record ID for child tasks.
 		$prefix    = $this->prepend_merge_tag_prefix( $rule, $collection->type );
 		$action    = $body->get_action();
 		$processed = 0;
@@ -507,6 +509,15 @@ class Loop extends Action {
 			// In case the limit we set in filters did not work.
 			if ( $max > 0 && $processed >= $max ) {
 				break;
+			}
+
+			// Queue identifiers instead of serializing loaded record wrappers.
+			if ( $item instanceof \Hizzle\Noptin\Objects\Record ) {
+				$item_id = $item->get( 'id' );
+			} elseif ( is_object( $item ) && is_callable( array( $item, 'get_id' ) ) ) {
+				$item_id = $item->get_id();
+			} else {
+				$item_id = $item;
 			}
 
 			$this->run_iteration(
@@ -522,7 +533,11 @@ class Loop extends Action {
 						'provided_collections' => array_merge(
 							$args['provided_collections'] ?? array(),
 							array(
-								$prefix => $item,
+								array(
+									'type'   => $collection->type,
+									'item'   => $item_id,
+									'prefix' => $prefix,
+								),
 							)
 						),
 						'extra_args'           => array_merge(
@@ -614,7 +629,13 @@ class Loop extends Action {
 						array(
 							'provided_collections' => array_merge(
 								$args['provided_collections'] ?? array(),
-								array( $prefix => $person )
+								array(
+									array(
+										'type'   => $collection->type,
+										'item'   => $person->get( 'id' ),
+										'prefix' => $prefix,
+									),
+								)
 							),
 							'extra_args'           => array_merge(
 								$args['extra_args'] ?? array(),
@@ -678,10 +699,7 @@ class Loop extends Action {
 			throw new \Exception( sprintf( 'Unsupported loop type for file data retrieval: %s', esc_html( $type ) ) );
 		}
 
-		$file_path = (string) $this->replace_smart_tags(
-			$rule->get_action_setting( 'file' ),
-			$args['smart_tags'] ?? null
-		);
+		$file_path = (string) $rule->get_action_setting( 'file' );
 
 		if ( '' === trim( $file_path ) ) {
 			throw new \Exception( 'File URL/Path cannot be empty.' );
@@ -722,43 +740,6 @@ class Loop extends Action {
 
 		$collection = Store::get( $type );
 		return $collection && ! empty( $collection->can_list ) ? $collection : null;
-	}
-
-	/**
-	 * Prepares collection filters from flattened action settings.
-	 *
-	 * @param array $settings Action settings.
-	 * @param array $args Trigger args.
-	 * @return array
-	 */
-	private function prepare_collection_filters( $settings, $args ) {
-
-		if ( ! is_array( $settings ) ) {
-			return array();
-		}
-
-		$filters = array();
-
-		foreach ( $settings as $key => $value ) {
-			$filters[ $key ] = $this->replace_smart_tags( $value, $args['smart_tags'] ?? null );
-		}
-
-		return $filters;
-	}
-
-	/**
-	 * Replaces smart tags in a value.
-	 *
-	 * @param mixed $value Value.
-	 * @param \Hizzle\Noptin\Automation_Rules\Smart_Tags|null $smart_tags
-	 * @return mixed
-	 */
-	private function replace_smart_tags( $value, $smart_tags ) {
-		if ( isset( $smart_tags ) && is_callable( array( $smart_tags, 'replace_in_content' ) ) ) {
-			return \Hizzle\Noptin\Core\Dynamic_Content_Tags::restore_literals( $smart_tags->replace_in_content( $value ) );
-		}
-
-		return $value;
 	}
 
 	/**
