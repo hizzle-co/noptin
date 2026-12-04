@@ -10,6 +10,28 @@ defined( 'ABSPATH' ) || exit;
 /** Exposes subscriber management through the WordPress Abilities API and MCP. */
 class Subscribers {
 	/**
+	 * Retain the configured writable full-name alias without exposing other computed fields.
+	 *
+	 * @param array                    $fields Datastore's default writable fields.
+	 * @param string                   $operation Create or update.
+	 * @param \Hizzle\Store\Collection $collection Subscriber collection.
+	 * @return array
+	 */
+	public static function write_fields( $fields, $operation, $collection ) {
+		if ( 'noptin_subscribers' !== $collection->get_full_name() || in_array( 'name', array_merge( $collection->hidden, $collection->ignore ), true ) ) {
+			return $fields;
+		}
+		$prop = $collection->get_prop( 'name' );
+		if ( $prop && ! $prop->readonly ) {
+			$field = $collection->get_rest_schema()['properties']['name'];
+			unset( $field['required'], $field['default'] );
+			$field['description'] = $prop->get_abilities_description( $operation );
+			$fields['name']       = $field;
+		}
+		return $fields;
+	}
+
+	/**
 	 * Describe subscriber segment discovery and subscriber deletion side effects.
 	 *
 	 * @param string                   $description Resolved ability description.
@@ -103,27 +125,6 @@ class Subscribers {
 		);
 		$response_fields = wp_list_pluck( $collection->get_props(), 'name' );
 
-		self::register_tool(
-			'create-subscriber',
-			'Create newsletter subscriber',
-			'Create a Noptin email newsletter subscriber with an email address and optional subscriber fields.',
-			'POST',
-			$fields,
-			array( 'email' ),
-			$response_fields
-		);
-
-		self::register_tool(
-			'update-subscriber',
-			'Update newsletter subscriber',
-			'Update the supplied fields on a Noptin email newsletter subscriber by subscriber ID.',
-			'PATCH',
-			$id + $fields,
-			array( 'id' ),
-			$response_fields
-		);
-
-
 		$selection = array(
 			'include' => array(
 				'type'        => 'array',
@@ -213,8 +214,6 @@ class Subscribers {
 	 */
 	private static function register_tool( $name, $label, $description, $method, $properties, $required, $response_fields ) {
 		$operations = array(
-			'create-subscriber'     => 'create',
-			'update-subscriber'     => 'update',
 			'run-subscriber-action' => 'write',
 		);
 		if ( isset( $operations[ $name ] ) ) {
@@ -240,9 +239,6 @@ class Subscribers {
 			$input['required'] = $required;
 		} else {
 			$input['default'] = array();
-		}
-		if ( 'update-subscriber' === $name ) {
-			$input['minProperties'] = 2;
 		}
 
 		wp_register_ability(
@@ -304,7 +300,7 @@ class Subscribers {
 			// Explicit IDs may include blocked subscribers, which collection queries hide by default.
 			$args['status'] = array_keys( noptin_get_subscriber_statuses() );
 		}
-		if ( in_array( $name, array( 'create-subscriber', 'update-subscriber', 'run-subscriber-action' ), true ) ) {
+		if ( 'run-subscriber-action' === $name ) {
 			$request->set_query_params( array( '_fields' => implode( ',', $response_fields ) ) );
 		}
 		foreach ( $args as $key => $value ) {

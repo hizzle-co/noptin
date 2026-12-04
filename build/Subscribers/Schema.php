@@ -99,7 +99,7 @@ class Schema {
 								'create_abilities_description' => 'The subscriber status. Normally omit it to respect the site double opt-in setting; an explicit status overrides that default.',
 								'update_abilities_description' => 'The subscriber status. Omit it to preserve the existing subscription state.',
 
-								'enum' => 'noptin_get_subscriber_statuses',
+								'enum'        => 'noptin_get_subscriber_statuses',
 							),
 
 							'source'                   => array(
