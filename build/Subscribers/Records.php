@@ -73,6 +73,20 @@ class Records extends \Hizzle\Noptin\Objects\People {
 		parent::__construct();
 	}
 
+	/**
+	 * Imports emit only the dedicated Imported event, not ordinary lifecycle events.
+	 *
+	 * @param string $trigger Trigger ID.
+	 * @param array  $args Event arguments.
+	 */
+	public function trigger( $trigger, $args ) {
+		if ( 'import' === ( $GLOBALS['noptin_subscribers_batch_action'] ?? null ) && 'noptin_subscribers_import_item' !== $trigger ) {
+			return;
+		}
+
+		parent::trigger( $trigger, $args );
+	}
+
 	private function subscriber_states() {
 		$statuses = array(
 			'noptin_subscriber_created'      => __( 'Created', 'newsletter-optin-box' ),
