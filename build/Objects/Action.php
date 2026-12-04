@@ -319,7 +319,7 @@ class Action extends \Hizzle\Noptin\Automation_Rules\Actions\Action {
 			$saved = $rule->get_action_setting( $key );
 
 			if ( ! is_null( $saved ) && '' !== $saved ) {
-				$settings[ $key ] = $smart_tags->replace_in_content( $rule->get_action_setting( $key ) );
+				$settings[ $key ] = \Hizzle\Noptin\Core\Dynamic_Content_Tags::restore_literals( $smart_tags->replace_in_content( $rule->get_action_setting( $key ) ) );
 			}
 		}
 
