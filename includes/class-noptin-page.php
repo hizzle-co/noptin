@@ -74,7 +74,7 @@ class Noptin_Page {
 				}
 			}
 
-			echo wp_kses_post( $this->merge( $msg ) );
+			echo wp_kses_post( \Hizzle\Noptin\Core\Dynamic_Content_Tags::restore_literals( $this->merge( $msg ) ) );
 		} else {
 			do_action( "noptin_page_$action", $value, $this->get_request_recipient(), $this );
 		}

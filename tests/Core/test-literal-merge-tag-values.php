@@ -146,6 +146,8 @@ class Test_Literal_Merge_Tag_Values extends Noptin_Regression_Test_Case {
 		$rule = noptin()->db()->get( 0, 'automation_rules' );
 		$rule->set_action_settings( array( 'value' => '[[fixture_value]]' ) );
 		$this->assertSame( array( 'value' => '[[fixture_value]]' ), $rule->get_action_settings(), wp_json_encode( $action->get_settings() ) );
+		// Direct run() is a low-level action contract; its caller supplies the execution context.
+		$rule->parse_action_settings_context = array( 'parser' => $tags, 'method' => 'replace_in_content', 'methods' => array() );
 		$action->run( null, $rule, array( 'smart_tags' => $tags ) );
 		$this->assertSame( array( 'value' => wp_kses_post( $payload ) ), $captured );
 		$this->assertTrue( $tags->check_conditional_logic( array(
