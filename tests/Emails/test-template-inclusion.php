@@ -43,9 +43,9 @@ class Test_Template_Inclusion extends Noptin_Regression_Test_Case {
 
 				// This is the value returned by the subscriber first-name field, not authored email markup.
 				$tags->add_tag( 'subscriber.first_name', array( 'replacement' => $payload ) );
-				$nested = noptin_parse_email_content_tags( '<div>START [[subscriber.first_name]] END</div>' );
+				$nested = Hizzle\Noptin\Core\Dynamic_Content_Tags::restore_literals( noptin_parse_email_content_tags( '<div>START [[subscriber.first_name]] END</div>' ) );
 				$assert( ! str_contains( $nested, 'UNTRUSTED_' ) && ! str_contains( $nested, base64_encode( 'UNTRUSTED_FILE_MARKER' ) ), 'Nested subscriber values must not cause file inclusion.' );
-				$assert( str_contains( $nested, 'Allowed title' ), 'The nested replacement path must have actually executed the posts tag.' );
+				$this->assertSame( '<div>START ' . $payload . ' END</div>', $nested, 'Subscriber values must remain literal instead of executing the posts tag.' );
 			}
 			$assert( false === $GLOBALS['noptin_include_executed'], 'Nested injected PHP paths must never execute.' );
 			$grid = Hizzle\Noptin\Emails\Generate\Merge_Tags::get_posts_html( array( 'style' => 'grid', 'title' => 'Grid title' ), array( $post ) );

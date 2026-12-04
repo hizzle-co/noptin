@@ -15,6 +15,23 @@ class Write_Ability_Fixture_Controller extends Hizzle\Store\REST_Controller {
 	public function fetch_collection() { return $this->fixture; }
 }
 
+/** Record invariants must hold through every REST write entry point. */
+class Write_Ability_Fixture_Record extends Hizzle\Store\Record {
+	/** @var int Save attempts. */
+	public static $saves = 0;
+	/** @var string Optional rejection mode. */
+	public static $rejection = '';
+
+	/** Supply internal values or reject a write at the persistence boundary. @return int|WP_Error */
+	public function save() {
+		++self::$saves;
+		if ( 'error' === self::$rejection ) return new WP_Error( 'fixture_rejected', 'Rejected before saving.', array( 'status' => 403 ) );
+		if ( 'throw' === self::$rejection ) throw new Hizzle\Store\Store_Exception( 'fixture_thrown', 'Rejected by exception.', 409 );
+		if ( ! $this->get_id() ) $this->set( 'internal', 'generated' );
+		return parent::save();
+	}
+}
+
 /** Core write abilities preserve REST validation, unique selectors, and field restrictions. */
 class Test_Datastore_Write_Abilities extends Noptin_Regression_Test_Case {
 	/** @var Hizzle\Store\Collection Fixture schema. */
@@ -23,15 +40,13 @@ class Test_Datastore_Write_Abilities extends Noptin_Regression_Test_Case {
 	private $table;
 	/** @var WP_REST_Server Original server. */
 	private $server;
-	/** @var int Persistence filter invocations. */
-	private $saves = 0;
-	/** @var string Optional rejection mode. */
-	private $rejection = '';
 
 	/** Register real routes and abilities around a temporary SQL table. */
 	public function set_up() {
 		parent::set_up();
 		if ( ! function_exists( 'wp_get_ability' ) ) $this->markTestSkipped( 'Abilities API required.' );
+		Write_Ability_Fixture_Record::$saves = 0;
+		Write_Ability_Fixture_Record::$rejection = '';
 		wp_get_ability( 'noptin/get-subscriber' );
 		$this->server = $GLOBALS['wp_rest_server'] ?? null;
 		$GLOBALS['wp_rest_server'] = null;
@@ -39,7 +54,7 @@ class Test_Datastore_Write_Abilities extends Noptin_Regression_Test_Case {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$this->collection = new Hizzle\Store\Collection( 'noptin', array(
 			'name' => 'write_fixture_records', 'singular_name' => 'write_fixture_record',
-			'object' => Hizzle\Store\Record::class,
+			'object' => Write_Ability_Fixture_Record::class,
 			'hidden' => array( 'id', 'internal' ), 'ignore' => array( 'ignored' ),
 			'capabilities' => array( 'read' => 'read', 'create' => 'create_users', 'edit' => 'edit_users' ),
 			'keys' => array( 'primary' => array( 'id' ), 'unique' => array( 'slug', 'external_id', 'email' ) ),
@@ -70,16 +85,6 @@ class Test_Datastore_Write_Abilities extends Noptin_Regression_Test_Case {
 		$GLOBALS['wp_filter']['wp_abilities_api_init'] = new WP_Hook();
 		add_action( 'wp_abilities_api_init', array( $builder, 'register' ) );
 		try { do_action( 'wp_abilities_api_init' ); } finally { $GLOBALS['wp_filter']['wp_abilities_api_init'] = $hook; }
-		add_filter( 'hizzle_rest_noptin_write_fixture_records_pre_save_object', array( $this, 'before_save' ), 10, 3 );
-	}
-
-	/** Supply internal values and simulate both supported rejection mechanisms. */
-	public function before_save( $record, $request, $creating ) {
-		++$this->saves;
-		if ( 'error' === $this->rejection ) return new WP_Error( 'fixture_rejected', 'Rejected before saving.', array( 'status' => 403 ) );
-		if ( 'throw' === $this->rejection ) throw new Hizzle\Store\Store_Exception( 'fixture_thrown', 'Rejected by exception.', 409 );
-		if ( $creating ) $record->set( 'internal', 'generated' );
-		return $record;
 	}
 
 	/** Remove fixture tools, routes, and data. */
@@ -121,7 +126,7 @@ class Test_Datastore_Write_Abilities extends Noptin_Regression_Test_Case {
 		$result = $this->direct_execute( 'create', array( 'slug' => 'missing-name' ) );
 		$this->assertWPError( $result );
 		$this->assertSame( 'rest_missing_callback_param', $result->get_error_code() );
-		$this->assertSame( 0, $this->saves );
+		$this->assertSame( 0, Write_Ability_Fixture_Record::$saves );
 	}
 
 	/** Unique selectors stay separate from edited keys, with special characters encoded once. */
@@ -151,21 +156,21 @@ class Test_Datastore_Write_Abilities extends Noptin_Regression_Test_Case {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
 		$this->assertFalse( wp_get_ability( 'noptin/create-write-fixture-record' )->check_permissions( array( 'name' => 'Name', 'slug' => 'key' ) ) );
 		$this->assertFalse( $update->check_permissions( array( 'id' => 1, 'fields' => array( 'name' => 'Name' ) ) ) );
-		$this->assertSame( 0, $this->saves );
+		$this->assertSame( 0, Write_Ability_Fixture_Record::$saves );
 	}
 
-	/** The common save hook is honored by ordinary, import, and bulk-update handlers. */
-	public function test_pre_save_rejection_paths() {
+	/** Record save errors are honored by ordinary, import, and bulk-update handlers. */
+	public function test_record_save_rejection_paths() {
 		foreach ( array( 'error', 'throw' ) as $mode ) {
-			$this->rejection = $mode;
+			Write_Ability_Fixture_Record::$rejection = $mode;
 			$result = $this->execute( 'create', array( 'name' => 'Rejected', 'slug' => $mode ) );
 			$this->assertWPError( $result );
 			$this->assertSame( 'error' === $mode ? 'fixture_rejected' : 'fixture_thrown', $result->get_error_code() );
 		}
-		$this->rejection = '';
+		Write_Ability_Fixture_Record::$rejection = '';
 		$record = $this->execute( 'create', array( 'name' => 'Original', 'slug' => 'kept' ) );
 		$this->assertNotWPError( $record );
-		$this->rejection = 'error';
+		Write_Ability_Fixture_Record::$rejection = 'error';
 		$request = new WP_REST_Request( 'PATCH', '/noptin/v1/write_fixture_records' );
 		$request->set_body_params( array( 'include' => array( $record['id'] ), 'bulk_update' => array( 'name' => 'Rejected' ) ) );
 		$response = rest_do_request( $request );

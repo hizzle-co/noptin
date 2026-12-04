@@ -93,6 +93,46 @@ class Test_Generic_Post_Type extends \WP_UnitTestCase {
     }
 
     /**
+     * A post deletion action must preserve records from other post types.
+     */
+    public function test_delete_post_rejects_other_post_type() {
+        $page_id = $this->factory->post->create([
+            'post_type' => 'page',
+            'post_status' => 'publish',
+        ]);
+
+        foreach ([false, true] as $force_delete) {
+            $result = $this->post_type->delete_post([
+                'id' => (string) $page_id,
+                'force_delete' => $force_delete,
+            ]);
+
+            $this->assertWPError($result);
+            $this->assertSame('noptin_post_not_found', $result->get_error_code());
+            $this->assertSame('page', get_post_type($page_id));
+            $this->assertSame('publish', get_post_status($page_id));
+        }
+    }
+
+    /**
+     * Matching post slugs remain valid deletion targets.
+     */
+    public function test_delete_post_by_slug() {
+        $post_id = $this->factory->post->create([
+            'post_name' => 'automation-delete-target',
+            'post_status' => 'publish',
+        ]);
+
+        $result = $this->post_type->delete_post([
+            'id' => 'automation-delete-target',
+            'force_delete' => true,
+        ]);
+
+        $this->assertInstanceOf(\WP_Post::class, $result);
+        $this->assertNull(get_post($post_id));
+    }
+
+    /**
      * Test get_fields method.
      */
     public function test_get_fields() {
