@@ -2,10 +2,10 @@
 Contributors: picocodes, mutendebrian
 Tags: newsletter, subscribe, newsletter subscribers, notify, woocommerce
 Requires at least: 6.7
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Version: 4.5.0
-Stable tag: 4.5.0
+Version: 4.5.1
+Stable tag: 4.5.1
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Donate link: https://noptin.com/pricing/?utm_source=wp-repo&utm_medium=donate&utm_campaign=readme
@@ -191,6 +191,9 @@ This release includes important security improvements. Updating is strongly reco
 Important security release addressing multiple vulnerabilities. Updating is strongly recommended.
 
 == Changelog ==
+
+= 4.5.1 =
+* Fix: New post notifications not sending automatically.
 
 = 4.5.0 =
 * Add: Improve automation run history viewer.
