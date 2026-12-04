@@ -113,7 +113,12 @@ class Test_Action_Settings_Context extends Noptin_Regression_Test_Case {
 
 	/** Exercise remote finalization without any API transport or provider credentials. */
 	public function test_remote_campaign_finalization_preserves_literal_data() {
-		require_once dirname( __DIR__, 3 ) . '/noptin-connections/library/template/src/Email_Sender.php';
+		$sender_file = dirname( __DIR__, 3 ) . '/noptin-connections/library/template/src/Email_Sender.php';
+		// The standalone plugin CI checkout does not include the optional connections library.
+		if ( ! is_file( $sender_file ) ) {
+			$this->markTestSkipped( 'Remote campaign finalization requires the sibling noptin-connections library.' );
+		}
+		require_once $sender_file;
 		$sender = new class extends Noptin\Connection\Email_Sender {
 			/** @inheritdoc */
 			public function register_sender( $senders ) { return $senders; }

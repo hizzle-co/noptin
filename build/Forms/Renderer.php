@@ -10,6 +10,8 @@
 
 namespace Hizzle\Noptin\Forms;
 
+use Hizzle\Noptin\Core\Dynamic_Content_Tags;
+
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit;
 
@@ -384,12 +386,9 @@ class Renderer {
 	 * @param string $text The text to format.
 	 */
 	protected static function format_text( $text ) {
-		return do_shortcode(
-			apply_filters(
-				'noptin_form_text',
-				$text
-			)
-		);
+		$text = apply_filters( 'noptin_form_text', $text );
+		// Keep replacement data protected while filters and authored shortcodes run.
+		return Dynamic_Content_Tags::restore_literals( do_shortcode( $text ) );
 	}
 
 	/**
@@ -526,6 +525,11 @@ class Renderer {
 				// Display the actual form field.
 				if ( $form && ! empty( $custom_field['type'] ) ) {
 					printf( '<div class="noptin-field-%s">', esc_attr( $custom_field['type'] ) );
+				}
+
+				// Field defaults stay protected until their final input renderer consumes them.
+				if ( isset( $custom_field['value'] ) ) {
+					$custom_field['value'] = Dynamic_Content_Tags::restore_literals( $custom_field['value'] );
 				}
 
 				display_noptin_custom_field_input( $custom_field );

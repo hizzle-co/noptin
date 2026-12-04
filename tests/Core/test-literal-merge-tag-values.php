@@ -121,10 +121,10 @@ class Test_Literal_Merge_Tag_Values extends Noptin_Regression_Test_Case {
 		Forms::$listener = new Hizzle\Noptin\Forms\Listener();
 		Forms::$listener->submitted = array( 'name' => $payload );
 		$expected = wp_kses_post( esc_html( $payload ) );
-		$this->assertSame( 'Thanks ' . $expected, $tags->replace_in_form_response( 'Thanks {data key=name}' ) );
-		$this->assertSame( '<p>' . $expected . '</p>', $tags->replace_in_form_content( '<p>{data key=name}</p>' ) );
-		$this->assertSame( esc_html( $payload ), $tags->replace_for_render( '{data key=name}' ) );
-		$this->assertSame( esc_html( $payload ), $tags->replace_for_submission( '{data key=name}', Forms::$listener ) );
+		$this->assertSame( 'Thanks ' . $expected, Dynamic_Content_Tags::restore_literals( $tags->replace_in_form_response( 'Thanks {data key=name}' ) ) );
+		$this->assertSame( '<p>' . $expected . '</p>', Dynamic_Content_Tags::restore_literals( $tags->replace_in_form_content( '<p>{data key=name}</p>' ) ) );
+		$this->assertSame( esc_html( $payload ), Dynamic_Content_Tags::restore_literals( $tags->replace_for_render( '{data key=name}' ) ) );
+		$this->assertSame( esc_html( $payload ), Dynamic_Content_Tags::restore_literals( $tags->replace_for_submission( '{data key=name}', Forms::$listener ) ) );
 		$this->assertSame( 0, $this->executions );
 	}
 
@@ -179,7 +179,7 @@ class Test_Literal_Merge_Tag_Values extends Noptin_Regression_Test_Case {
 		wp_set_current_user( $user_id );
 		$form_tags = new Hizzle\Noptin\Forms\Smart_Tags();
 		$form_tags->register();
-		$this->assertSame( $payload, $form_tags->replace_in_form_content( '{user property=display_name}' ) );
+		$this->assertSame( $payload, Dynamic_Content_Tags::restore_literals( $form_tags->replace_in_form_content( '{user property=display_name}' ) ) );
 		$this->assertSame( 0, $this->executions );
 	}
 

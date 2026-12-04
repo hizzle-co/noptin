@@ -10,6 +10,8 @@
 
 namespace Hizzle\Noptin\Forms;
 
+use Hizzle\Noptin\Core\Dynamic_Content_Tags;
+
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit;
 
@@ -286,7 +288,7 @@ class Listener {
 			// Hidden fields are absent from the markup, so resolve their configured
 			// value from the submitted page context at submission time.
 			if ( ! empty( $field['hidden'] ) && isset( $field['default_value'] ) && '' !== $field['default_value'] ) {
-				$submitted_fields[ $merge_tag ] = Main::$smart_tags->replace_for_submission( $field['default_value'], $this );
+				$submitted_fields[ $merge_tag ] = Dynamic_Content_Tags::restore_literals( Main::$smart_tags->replace_for_submission( $field['default_value'], $this ) );
 			}
 		}
 
@@ -588,7 +590,8 @@ class Listener {
 		 * @param string $redirect_url
 		 * @param Listener $listener
 		 */
-		return apply_filters( 'noptin_form_redirect_url', $url, $this );
+		// Finalize only after all redirect filters, before callers validate or escape the URL.
+		return Dynamic_Content_Tags::restore_literals( apply_filters( 'noptin_form_redirect_url', $url, $this ) );
 	}
 
 	/**
@@ -751,6 +754,9 @@ class Listener {
 		 * @param Listener $listener The listener object
 		 */
 		$html = (string) apply_filters( 'noptin_form_response_html', $html, $this );
+
+		// Later response filters must not reinterpret merge-tag syntax from replacement data.
+		$html = Dynamic_Content_Tags::restore_literals( $html );
 
 		return sprintf(
 			'<div class="noptin-response noptin-form-notice">%s</div>',

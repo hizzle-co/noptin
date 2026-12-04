@@ -51,7 +51,7 @@ class Smart_Tags extends \Hizzle\Noptin\Core\Dynamic_Content_Tags {
 	 * Replaces the form content to include merge tags.
 	 *
 	 * @param string $response
-	 * @return int
+	 * @return string Protected output, finalized by the form renderer or listener.
 	 */
 	public function replace_in_form_content( $response ) {
 		return $this->replace( $response, 'wp_kses_post' );
@@ -61,7 +61,7 @@ class Smart_Tags extends \Hizzle\Noptin\Core\Dynamic_Content_Tags {
 	 * Replaces the subscription response to include merge tags.
 	 *
 	 * @param string $response
-	 * @return int
+	 * @return string Protected output, finalized by the form renderer or listener.
 	 */
 	public function replace_in_form_response( $response ) {
 
