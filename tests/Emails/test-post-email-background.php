@@ -54,7 +54,7 @@ class Test_Post_Email_Background extends Noptin_Regression_Test_Case {
 		$hashes->setAccessible( true );
 		$this->scheduled_task_hashes = $hashes->getValue();
 		$hashes->setValue( null, array() );
-		
+
 		$this->original_smart_tags = noptin()->emails->tags->smart_tags;
 		$this->request_globals = array();
 		foreach ( array( 'noptin_current_trigger_args', 'noptin_email_force_skip', 'noptin_email_meta_data', 'noptin_current_title_tag', 'noptin_current_task_user', 'current_noptin_task' ) as $key ) {
@@ -77,7 +77,7 @@ class Test_Post_Email_Background extends Noptin_Regression_Test_Case {
 			$this->rule_caches[] = array( $handler, $rules->getValue( $handler ) );
 			$rules->setValue( $handler, null );
 		}
-		
+
 		$this->admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $this->admin );
 		$this->licensed = true;
@@ -750,12 +750,6 @@ class Test_Post_Email_Background extends Noptin_Regression_Test_Case {
 	 * @param string $family Notification or digest.
 	 */
 	public function test_author_content_cannot_execute_coupon_tags( $format, $family ) {
-		global $wpdb;
-		foreach ( array( 'tasks', 'automation_rules', 'subscribers', 'email_logs' ) as $name ) {
-			$table = noptin()->db()->store->get( $name )->get_db_table_name();
-			$wpdb->query( "DELETE FROM $table" );
-		}
-		noptin()->db()->delete_all( 'automation_rules' );
 		$executions = 0;
 		noptin()->emails->tags->add_tag( 'noptin_coupon_code', array( 'callback' => static function () use ( &$executions ) {
 			++$executions;

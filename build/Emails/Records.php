@@ -228,9 +228,7 @@ class Records extends \Hizzle\Noptin\Objects\Collection {
 			parent::get_actions(),
 			array(
 				'email'           => array(
-					// We'll parse action settings just before sending.
 					'parse_action_settings' => false,
-
 					'id'                    => 'email',
 					'label'                 => __( 'Send Email', 'newsletter-optin-box' ),
 					'description'           => __( 'Send Email', 'newsletter-optin-box' ),
@@ -329,6 +327,17 @@ class Records extends \Hizzle\Noptin\Objects\Collection {
 		if ( 'import' === $noptin_subscribers_batch_action && 'noptin_subscribers_import_item' !== $rule->get_trigger_id() ) {
 			if ( ! apply_filters( 'noptin_can_send_email_campaign_while_importing_subscribers', false, $rule ) ) {
 				throw new \Exception( 'Cannot send email campaign while importing subscribers' );
+			}
+		}
+
+		// A queued notification may run after the post's visibility changes. Check
+		// here so protected content cannot be copied into a public bulk newsletter.
+		$trigger = $rule->get_trigger();
+		if ( $trigger && ! empty( $trigger->mail_config['post_notification'] ) ) {
+			$post_id = absint( $args['email_meta_data']['source_post_id'] ?? 0 );
+			$post    = $post_id ? get_post( $post_id ) : null;
+			if ( ! $post || 'publish' !== $post->post_status || '' !== $post->post_password ) {
+				throw new \Exception( 'Post notification skipped: the post is not publicly readable.' );
 			}
 		}
 
