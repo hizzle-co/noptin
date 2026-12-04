@@ -228,16 +228,19 @@ class Records extends \Hizzle\Noptin\Objects\Collection {
 			parent::get_actions(),
 			array(
 				'email'           => array(
-					'id'            => 'email',
-					'label'         => __( 'Send Email', 'newsletter-optin-box' ),
-					'description'   => __( 'Send Email', 'newsletter-optin-box' ),
-					'callback'      => __CLASS__ . '::run_send_email_action',
-					'can_run'       => __CLASS__ . '::can_run_send_email_action',
+					// We'll parse action settings just before sending.
+					'parse_action_settings' => false,
+
+					'id'                    => 'email',
+					'label'                 => __( 'Send Email', 'newsletter-optin-box' ),
+					'description'           => __( 'Send Email', 'newsletter-optin-box' ),
+					'callback'              => __CLASS__ . '::run_send_email_action',
+					'can_run'               => __CLASS__ . '::can_run_send_email_action',
 					// translators: %s is a list of conditions.
-					'run_if'        => __( 'Sends if %s', 'newsletter-optin-box' ),
+					'run_if'                => __( 'Sends if %s', 'newsletter-optin-box' ),
 					// translators: %s is a list of conditions.
-					'skip_if'       => __( 'Does not send if %s', 'newsletter-optin-box' ),
-					'callback_args' => array( 'rule', 'args', 'smart_tags' ),
+					'skip_if'               => __( 'Does not send if %s', 'newsletter-optin-box' ),
+					'callback_args'         => array( 'rule', 'args', 'smart_tags' ),
 				),
 				'delete_campaign' => array(
 					'id'             => 'delete_campaign',
