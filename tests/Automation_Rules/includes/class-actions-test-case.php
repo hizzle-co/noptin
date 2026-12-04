@@ -203,6 +203,8 @@ class Test_Spy_Action extends Action {
 
 class Test_Subscribers_Collection extends Collection {
 
+	public $record_class = Test_Subscriber_Loop_Record::class;
+
 	public $type = 'subscribers';
 
 	public $label = 'Subscribers';
@@ -224,4 +226,16 @@ class Test_Subscribers_Collection extends Collection {
 	public function get_fields() {
 		return array();
 	}
+}
+
+/** Give the subscriber collection fixture a loadable record for child merge-tag contexts. */
+class Test_Subscriber_Loop_Record extends \Hizzle\Noptin\Objects\Record {
+	/** Resolve queued subscriber IDs or serialized subscriber data. */
+	public function __construct( $item ) {
+		parent::__construct( noptin_get_subscriber( $item ) );
+	}
+	/** @inheritdoc */
+	public function exists() { return $this->external->exists(); }
+	/** @inheritdoc */
+	public function get( $field, $args = array() ) { return $this->external->get( $field ); }
 }
