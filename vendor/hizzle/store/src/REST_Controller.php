@@ -1476,28 +1476,39 @@ class REST_Controller extends \WP_REST_Controller {
 			$method    = "{$action}_batch_item";
 			$skip_data = 'update' === $action && ! empty( $bulk_update );
 
-			// Set a flag for the current action.
-			$GLOBALS[ $collection->get_full_name() . '_batch_action' ] = $action;
+			// Scope the operation to this batch, including nested requests and failures.
+			$flag_key      = $collection->get_full_name() . '_batch_action';
+			$had_flag      = array_key_exists( $flag_key, $GLOBALS );
+			$previous_flag = $GLOBALS[ $flag_key ] ?? null;
+			$GLOBALS[ $flag_key ] = $action;
 
-			$action_error = null;
-			if ( ! empty( $collection->capabilities ) && ! $this->check_batch_operation_permission( $action ) ) {
-				$action_error = new \WP_Error( 'hizzle_rest_cannot_edit', 'Sorry, you are not allowed to perform this batch operation.', array( 'status' => rest_authorization_required_code() ) );
-			}
+			try {
+				$action_error = null;
+				if ( ! empty( $collection->capabilities ) && ! $this->check_batch_operation_permission( $action ) ) {
+					$action_error = new \WP_Error( 'hizzle_rest_cannot_edit', 'Sorry, you are not allowed to perform this batch operation.', array( 'status' => rest_authorization_required_code() ) );
+				}
 
-			// Denied operations return errors without running import hooks or callbacks.
-			foreach ( $action_items as $item ) {
+				// Denied operations return errors without running import hooks or callbacks.
+				foreach ( $action_items as $item ) {
 
-				// Process the item.
-				$response = $action_error ?: rest_ensure_response( $this->$method( $request, $item ) );
+					// Process the item.
+					$response = $action_error ?: rest_ensure_response( $this->$method( $request, $item ) );
 
-				// Check for errors.
-				if ( is_wp_error( $response ) ) {
-					$responses[ $action ][] = $this->prepare_batch_error_response( $response );
-				} elseif ( ! $skip_data ) {
-					$responses[ $action ][] = array(
-						'is_error' => false,
-						'data'     => $wp_rest_server->response_to_data( $response, '' ),
-					);
+					// Check for errors.
+					if ( is_wp_error( $response ) ) {
+						$responses[ $action ][] = $this->prepare_batch_error_response( $response );
+					} elseif ( ! $skip_data ) {
+						$responses[ $action ][] = array(
+							'is_error' => false,
+							'data'     => $wp_rest_server->response_to_data( $response, '' ),
+						);
+					}
+				}
+			} finally {
+				if ( $had_flag ) {
+					$GLOBALS[ $flag_key ] = $previous_flag;
+				} else {
+					unset( $GLOBALS[ $flag_key ] );
 				}
 			}
 		}
