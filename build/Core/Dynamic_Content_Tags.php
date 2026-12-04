@@ -34,6 +34,85 @@ abstract class Dynamic_Content_Tags {
 	public $default_attributes = array();
 
 	/**
+	 * Protect exact delimiter spellings after the caller's output escaping.
+	 *
+	 * Protect single characters too, so template and value boundaries cannot
+	 * assemble a tag. Entity spellings remain encoded when restored. Tokens are
+	 * authenticated and self-contained because partial emails cross requests.
+	 *
+	 * @param string $value Escaped replacement value.
+	 * @return string Protected value.
+	 */
+	private static function protect_literals( $value ) {
+		return preg_replace_callback(
+			'/[\[\]{}]|&(?:amp;)*(?:\#0*(?:91|93|123|125)|\#x0*(?:5b|5d|7b|7d)|lbrack|rbrack|lbrace|rbrace|lcub|rcub);/i',
+			static function ( $match ) {
+				$payload = bin2hex( $match[0] );
+				$mac     = hash_hmac( 'sha256', 'noptin-literal-v1:' . $payload, wp_salt( 'auth' ) );
+				return 'NOPTINLITERALV1_' . $payload . '_' . $mac . '_END';
+			},
+			$value
+		);
+	}
+
+	/**
+	 * Restore authenticated literal sequences without decoding HTML entities.
+	 *
+	 * Call only after all interpreters for this output have finished. Unknown or
+	 * altered tokens remain unchanged, and restoration never recursively parses.
+	 *
+	 * @param mixed $value Rendered string or nested array.
+	 * @return mixed Literal output with its original encoding.
+	 */
+	public static function restore_literals( $value ) {
+		if ( is_array( $value ) ) {
+			return array_map( array( __CLASS__, 'restore_literals' ), $value );
+		}
+		if ( ! is_string( $value ) || false === strpos( $value, 'NOPTINLITERALV1_' ) ) {
+			return $value;
+		}
+
+		return preg_replace_callback(
+			'/NOPTINLITERALV1_((?:[a-f0-9]{2})+)_([a-f0-9]{64})_END/i',
+			static function ( $match ) {
+				$mac = hash_hmac( 'sha256', 'noptin-literal-v1:' . strtolower( $match[1] ), wp_salt( 'auth' ) );
+				return hash_equals( $mac, strtolower( $match[2] ) ) ? hex2bin( $match[1] ) : $match[0];
+			},
+			$value
+		);
+	}
+
+	/**
+	 * Wrap visible text without counting protection-token bytes as visible columns.
+	 *
+	 * PHP's non-cutting wordwrap replaces spaces with single newlines, preserving
+	 * byte offsets. Restore tokens only for measuring, then put them back before
+	 * another rendering stage can see the literal delimiters.
+	 *
+	 * @param string $text Protected plain text.
+	 * @param int    $width Maximum line width.
+	 * @return string Wrapped text with protection intact.
+	 */
+	public static function wordwrap_literals( $text, $width ) {
+		$tokens   = array();
+		$previous = 0;
+		$offset   = 0;
+		preg_match_all( '/NOPTINLITERALV1_((?:[a-f0-9]{2})+)_([a-f0-9]{64})_END/i', $text, $matches, PREG_OFFSET_CAPTURE );
+		foreach ( $matches[0] as $match ) {
+			$literal = self::restore_literals( $match[0] );
+			$offset += $match[1] - $previous;
+			$tokens[] = array( $offset, strlen( $literal ), $match[0] );
+			$offset += strlen( $literal );
+			$previous = $match[1] + strlen( $match[0] );
+		}
+		$wrapped = wordwrap( self::restore_literals( $text ), $width );
+		foreach ( array_reverse( $tokens ) as $token ) {
+			$wrapped = substr_replace( $wrapped, $token[2], $token[0], $token[1] );
+		}
+		return $wrapped;
+	}
+
+	/**
 	 * Registers a new tag
 	 */
 	public function add_tag( $tag, $details ) {
@@ -328,12 +407,12 @@ abstract class Dynamic_Content_Tags {
 
 		// Handle the special [[noptin_all_tags_as_html]] tag.
 		if ( 'noptin_all_tags_as_html' === $tag ) {
-			return $this->get_all_tags_as_html();
+			return self::protect_literals( $this->get_all_tags_as_html() );
 		}
 
 		// Handle the special [[site_admin_email]] tag.
 		if ( 'site_admin_email' === $tag ) {
-			return get_option( 'admin_email' );
+			return self::protect_literals( (string) get_option( 'admin_email' ) );
 		}
 
 		$config = $this->get( $tag );
@@ -442,7 +521,7 @@ abstract class Dynamic_Content_Tags {
 			$replacement = call_user_func( $this->escape_function, $replacement );
 		}
 
-		return $replacement;
+		return self::protect_literals( $replacement );
 	}
 
 	/**
@@ -846,7 +925,7 @@ abstract class Dynamic_Content_Tags {
 				}
 			}
 
-			$value = $this->replace_in_text_field( $value );
+			$value = self::restore_literals( $this->replace_in_text_field( $value ) );
 		}
 
 		return $value;
