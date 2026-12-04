@@ -107,11 +107,15 @@ class Sender {
 			// Prepare the sending function.
 			$sending_function = apply_filters( 'noptin_email_sending_function', 'wp_mail', self::$args );
 
+			// All template processing is complete. Restore data only at the transport boundary.
+			self::$args['subject'] = html_entity_decode( self::$args['subject'], ENT_QUOTES, get_bloginfo( 'charset' ) );
+			self::$args = \Hizzle\Noptin\Core\Dynamic_Content_Tags::restore_literals( self::$args );
+
 			// Send the actual email.
 			$result = call_user_func(
 				$sending_function,
 				self::$args['recipients'],
-				html_entity_decode( self::$args['subject'], ENT_QUOTES, get_bloginfo( 'charset' ) ),
+				self::$args['subject'],
 				self::$args['message'],
 				self::prepare_headers( self::$args['headers'] ),
 				self::$args['attachments']
