@@ -134,9 +134,12 @@ class Automation_Rule extends \Hizzle\Store\Record {
 			$decoded = json_decode( $value );
 			if ( JSON_ERROR_NONE === json_last_error() ) {
 				// Preserve JSON strings and object shapes while safely replacing their values.
-				$decoded = map_deep( $decoded, function ( $item ) use ( $parser, $method ) {
-					return $this->resolve_action_setting( $item, $parser, $method );
-				} );
+				$decoded = map_deep(
+					$decoded,
+					function ( $item ) use ( $parser, $method ) {
+						return $this->resolve_action_setting( $item, $parser, $method );
+					}
+				);
 				return wp_json_encode( $decoded, JSON_PRESERVE_ZERO_FRACTION );
 			}
 		}

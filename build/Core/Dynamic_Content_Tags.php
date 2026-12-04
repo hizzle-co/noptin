@@ -99,10 +99,10 @@ abstract class Dynamic_Content_Tags {
 		$offset   = 0;
 		preg_match_all( '/NOPTINLITERALV1_((?:[a-f0-9]{2})+)_([a-f0-9]{64})_END/i', $text, $matches, PREG_OFFSET_CAPTURE );
 		foreach ( $matches[0] as $match ) {
-			$literal = self::restore_literals( $match[0] );
-			$offset += $match[1] - $previous;
+			$literal  = self::restore_literals( $match[0] );
+			$offset  += $match[1] - $previous;
 			$tokens[] = array( $offset, strlen( $literal ), $match[0] );
-			$offset += strlen( $literal );
+			$offset  += strlen( $literal );
 			$previous = $match[1] + strlen( $match[0] );
 		}
 		$wrapped = wordwrap( self::restore_literals( $text ), $width );
@@ -177,14 +177,14 @@ abstract class Dynamic_Content_Tags {
 			'example'     => 'date format="j, F Y" localized=1',
 			'never_empty' => true,
 			'attributes'  => array(
-				'format' => array(
+				'format'    => array(
 					'el'          => 'input',
 					'type'        => 'text',
 					'label'       => __( 'Date format', 'newsletter-optin-box' ),
 					'description' => __( 'A PHP date format, for example Y-m-d or j, F Y.', 'newsletter-optin-box' ),
 					'default'     => 'Y-m-d',
 				),
-				'relative' => array(
+				'relative'  => array(
 					'el'          => 'input',
 					'type'        => 'text',
 					'label'       => __( 'Relative date', 'newsletter-optin-box' ),
@@ -207,14 +207,14 @@ abstract class Dynamic_Content_Tags {
 			'example'     => 'time format="g:i a" localized=1',
 			'never_empty' => true,
 			'attributes'  => array(
-				'format' => array(
+				'format'    => array(
 					'el'          => 'input',
 					'type'        => 'text',
 					'label'       => __( 'Time format', 'newsletter-optin-box' ),
 					'description' => __( 'A PHP time format, for example H:i:s or g:i a.', 'newsletter-optin-box' ),
 					'default'     => get_option( 'time_format' ),
 				),
-				'relative' => array(
+				'relative'  => array(
 					'el'          => 'input',
 					'type'        => 'text',
 					'label'       => __( 'Relative time', 'newsletter-optin-box' ),
@@ -475,7 +475,7 @@ abstract class Dynamic_Content_Tags {
 			$is_all_scalar = array_reduce(
 				$replacement,
 				function ( $carry, $item ) {
-					return $carry && (is_string( $item ) || is_numeric( $item ));
+					return $carry && ( is_string( $item ) || is_numeric( $item ) );
 				},
 				true
 			);
@@ -493,7 +493,7 @@ abstract class Dynamic_Content_Tags {
 
 				$replacement = implode( ', ', $replacement );
 			}
-		} elseif ( ( is_string( $replacement ) || is_numeric( $replacement )) && is_array( $config['options'] ?? '' ) && $is_display ) {
+		} elseif ( ( is_string( $replacement ) || is_numeric( $replacement ) ) && is_array( $config['options'] ?? '' ) && $is_display ) {
 			$replacement = $config['options'][ $replacement ] ?? $replacement;
 		}
 

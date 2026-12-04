@@ -109,6 +109,7 @@ class Sender {
 
 			// All template processing is complete. Restore data only at the transport boundary.
 			self::$args['subject'] = html_entity_decode( self::$args['subject'], ENT_QUOTES, get_bloginfo( 'charset' ) );
+
 			self::$args = \Hizzle\Noptin\Core\Dynamic_Content_Tags::restore_literals( self::$args );
 
 			// Send the actual email.

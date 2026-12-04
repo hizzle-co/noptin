@@ -21,8 +21,10 @@ abstract class Action extends \Hizzle\Noptin\Automation_Rules\Trigger_Action {
 
 	/** @var bool Whether action settings should be resolved as data. */
 	public $parse_action_settings = true;
+
 	/** @var string Default parser method for replacement escaping. */
 	public $action_settings_parser = 'replace_in_content';
+
 	/** @var array Field-specific parser method overrides. */
 	public $action_settings_parsers = array();
 
@@ -91,13 +93,14 @@ abstract class Action extends \Hizzle\Noptin\Automation_Rules\Trigger_Action {
 	 * @throws \Exception
 	 */
 	public function maybe_run( $subject, $rule, $args ) {
-		$previous = $rule->parse_action_settings_context;
+		$previous                            = $rule->parse_action_settings_context;
 		$rule->parse_action_settings_context = $this->parse_action_settings && isset( $args['smart_tags'] ) ? array(
-			'parser' => $args['smart_tags'],
-			'method' => $this->action_settings_parser,
-			'methods' => $this->action_settings_parsers,
+			'parser'     => $args['smart_tags'],
+			'method'     => $this->action_settings_parser,
+			'methods'    => $this->action_settings_parsers,
 			'normalizer' => array( $this, 'normalize_action_settings' ),
 		) : null;
+
 		try {
 			return $this->execute_action( $subject, $rule, $args );
 		} finally {

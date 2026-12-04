@@ -46,6 +46,9 @@ class Test_Post_Email_Background extends Noptin_Regression_Test_Case {
 		// test transaction and leaks campaign fixtures into later cases. The request-local
 		// duplicate cache must not retain jobs or reused post IDs from earlier cases.
 		global $wpdb;
+		// Programmatic/REST campaign fixtures are not owned by the post factory.
+		// Remove their queue entries explicitly before exercising the next campaign.
+		$wpdb->query( "DELETE FROM {$wpdb->posts} WHERE post_type = 'noptin-campaign'" );
 		foreach ( array( 'tasks', 'automation_rules', 'subscribers', 'email_logs' ) as $name ) {
 			$table = noptin()->db()->store->get( $name )->get_db_table_name();
 			$wpdb->query( "DELETE FROM $table" );
@@ -826,6 +829,8 @@ class Test_Post_Email_Background extends Noptin_Regression_Test_Case {
 		$this->assertNotWPError( $id );
 		add_noptin_subscriber( array( 'email' => 'pending-post-background@example.test', 'status' => 'pending' ) );
 		add_noptin_subscriber( array( 'email' => 'unsubscribed-post-background@example.test', 'status' => 'unsubscribed' ) );
+		$this->assert_queue();
+		$this->assertSame( $newsletter->id, Bulk::prepare_pending_campaign()->id, 'The fixture campaign must be first in the queue.' );
 		Bulk::release_lock();
 		add_filter( 'noptin_bulk_email_dispatch_next', '__return_false', PHP_INT_MAX );
 		$this->assertSame( 1, $this->process_tasks( Bulk::TASK_HOOK ) );

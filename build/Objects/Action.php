@@ -44,6 +44,7 @@ class Action extends \Hizzle\Noptin\Automation_Rules\Actions\Action {
 	 */
 	public function __construct( $action_id, $action_args, $collection ) {
 		$this->parse_action_settings = $action_args['parse_action_settings'] ?? true;
+
 		$this->object_type    = $collection->type;
 		$this->action_id      = $action_id;
 		$this->action_args    = $action_args;
