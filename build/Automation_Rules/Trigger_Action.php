@@ -63,6 +63,47 @@ abstract class Trigger_Action {
 	public $alias = null;
 
 	/**
+	 * Resolve explicit and owner/catalog Premium requirements consistently for discovery and saves.
+	 *
+	 * @return bool
+	 */
+	public function requires_premium() {
+		if ( $this->forcePremium || ! empty( $this->connection ) ) {
+			return true;
+		}
+		$key = strtolower( str_replace( array( '-', '_' ), '', $this->integration ?? '' ) );
+		if ( ! $key ) {
+			return false;
+		}
+
+		foreach ( apply_filters( 'noptin_get_all_known_integrations', array() ) as $addon ) {
+			if ( strtolower( str_replace( array( '-', '_' ), '', $addon['slug'] ) ) !== $key ) {
+				continue;
+			}
+			if ( 'premium' === ( $addon['plan'] ?? '' ) ) {
+				return true;
+			}
+			foreach ( $addon[ $this->is_action_or_trigger . 's' ] ?? array() as $group ) {
+				foreach ( $group as $entry ) {
+					if ( $this->get_id() === $entry['id'] && ! empty( $entry['premium'] ) ) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		// Older connection registrations used integration for their owner slug.
+		foreach ( wp_list_pluck( \Noptin_COM::get_connections(), 'slug' ) as $slug ) {
+			if ( strtolower( str_replace( array( '-', '_' ), '', $slug ) ) === $key ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * Unique ID for the trigger or action.
 	 *
 	 * Only alphanumerics, dashes and underscrores are allowed.
@@ -262,11 +303,11 @@ abstract class Trigger_Action {
 		if ( is_object( $subject ) ) {
 
 			// Raw data.
-			if ( isset( $subject->email ) && ! empty( $subject->email ) ) {
+			if ( isset( $subject->email ) && is_string( $subject->email ) && is_email( $subject->email ) ) {
 				return $subject->email;
 			}
 
-			if ( isset( $subject->user_email ) && ! empty( $subject->user_email ) ) {
+			if ( isset( $subject->user_email ) && is_string( $subject->user_email ) && is_email( $subject->user_email ) ) {
 				return $subject->user_email;
 			}
 
@@ -274,7 +315,7 @@ abstract class Trigger_Action {
 			if ( is_callable( array( $subject, 'get_email' ) ) ) {
 				$email = $subject->get_email();
 
-				if ( ! empty( $email ) ) {
+				if ( is_string( $email ) && is_email( $email ) ) {
 					return $email;
 				}
 			}
@@ -286,16 +327,19 @@ abstract class Trigger_Action {
 		}
 
 		// ... or the email argument.
-		if ( ! empty( $args['email'] ) ) {
+		if ( isset( $args['email'] ) && is_string( $args['email'] ) ) {
 			$email = $args['email'];
 
 			if ( isset( $args['smart_tags'] ) && is_callable( array( $args['smart_tags'], 'replace_in_text_field' ) ) ) {
 				$email = $args['smart_tags']->replace_in_text_field( $email );
 			}
 
-			return $email;
+			if ( is_string( $email ) && is_email( $email ) ) {
+				return $email;
+			}
 		}
 
-		return apply_filters( 'noptin_automation_action_get_subject_email', '', $subject, $rule, $args );
+		$email = apply_filters( 'noptin_automation_action_get_subject_email', '', $subject, $rule, $args );
+		return is_string( $email ) && is_email( $email ) ? $email : '';
 	}
 }
