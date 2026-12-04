@@ -455,4 +455,36 @@ class Test_Date_Trigger extends WP_UnitTestCase {
 
 		$this->assertSame( $next_run->getTimestamp() + MINUTE_IN_SECONDS, $scheduled );
 	}
+
+	/** Delayed child runs share a trigger ID but must retain separate queue entries. */
+	public function test_running_delayed_child_preserves_other_iterations_and_runs() {
+		$parent = $this->create_date_rule( array( 'frequency' => 'daily', 'time' => '07:00' ) );
+		$child  = noptin()->db()->get( 0, 'automation_rules' );
+		$child->set_parent_id( $parent->get_id() );
+		$child->set_action_id( 'email' );
+		$child->save();
+
+		$tasks = array();
+		foreach ( array( 'A-1', 'A-2', 'B-1' ) as $iteration ) {
+			$tasks[] = \Hizzle\Noptin\Tasks\Main::create(
+				array(
+					'hook'           => 'noptin_run_automation_rule',
+					'primary_id'     => $child->get_id(),
+					'lookup_key'     => Date::LOOKUP_KEY,
+					'date_scheduled' => time() + 30,
+					'args'           => array( 'subject' => 'test@example.org', 'iteration' => $iteration ),
+				)
+			);
+		}
+		$tasks[0]->set_status( 'running' );
+		$tasks[0]->save();
+
+		Date::maybe_reschedule_running_rule( $tasks[0], array() );
+
+		foreach ( array_slice( $tasks, 1 ) as $pending ) {
+			$reloaded = \Hizzle\Noptin\Tasks\Main::get( $pending->get_id() );
+			$this->assertTrue( $reloaded->exists(), 'Another iteration or run was deleted.' );
+			$this->assertSame( 'pending', $reloaded->get_status() );
+		}
+	}
 }

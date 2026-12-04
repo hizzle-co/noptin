@@ -367,7 +367,9 @@ class Date extends Trigger {
 
 		$rule = noptin_get_automation_rule( $task->get_primary_id() );
 
-		if ( is_wp_error( $rule ) || ! $rule->exists() || 'date' !== $rule->get_trigger_id() ) {
+		// Child steps inherit the Date trigger, but their pending tasks are independent
+		// loop iterations or runs. Rescheduling one must not delete its siblings.
+		if ( is_wp_error( $rule ) || ! $rule->exists() || $rule->get_parent_id() || 'date' !== $rule->get_trigger_id() ) {
 			return;
 		}
 
