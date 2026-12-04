@@ -43,6 +43,7 @@ class Action extends \Hizzle\Noptin\Automation_Rules\Actions\Action {
 	 * @since 3.0.0
 	 */
 	public function __construct( $action_id, $action_args, $collection ) {
+		$this->parse_action_settings = $action_args['parse_action_settings'] ?? true;
 		$this->object_type    = $collection->type;
 		$this->action_id      = $action_id;
 		$this->action_args    = $action_args;
@@ -319,7 +320,7 @@ class Action extends \Hizzle\Noptin\Automation_Rules\Actions\Action {
 			$saved = $rule->get_action_setting( $key );
 
 			if ( ! is_null( $saved ) && '' !== $saved ) {
-				$settings[ $key ] = \Hizzle\Noptin\Core\Dynamic_Content_Tags::restore_literals( $smart_tags->replace_in_content( $rule->get_action_setting( $key ) ) );
+				$settings[ $key ] = $saved;
 			}
 		}
 
