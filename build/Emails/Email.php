@@ -525,6 +525,7 @@ class Email {
 			// Prepare campaign args.
 			$type            = $this->get_email_type();
 			$suffix          = empty( $GLOBALS['noptin_current_title_tag'] ) ? date_i18n( get_option( 'date_format' ) ) : noptin_parse_email_subject_tags( $GLOBALS['noptin_current_title_tag'] );
+			$suffix = \Hizzle\Noptin\Core\Dynamic_Content_Tags::restore_literals( $suffix );
 			$email_meta_data = $GLOBALS['noptin_email_meta_data'] ?? array();
 			$email_meta_data = is_array( $email_meta_data ) ? $email_meta_data : array();
 			$args            = array_merge(
@@ -868,7 +869,7 @@ class Email {
 
 		$prepared = array();
 		foreach ( $attachments as $attachment ) {
-			$attachment = trim( noptin_parse_email_subject_tags( trim( $attachment ) ) );
+			$attachment = trim( \Hizzle\Noptin\Core\Dynamic_Content_Tags::restore_literals( noptin_parse_email_subject_tags( trim( $attachment ) ) ) );
 
 			// Skip merge tags that resolve to an empty value.
 			if ( '' === $attachment ) {
