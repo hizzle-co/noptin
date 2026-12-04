@@ -36,9 +36,25 @@ class Test_Post_Email_Background extends Noptin_Regression_Test_Case {
 	/** @var array Original request globals modified by notification/digest generation. */
 	private $request_globals;
 
+	/** @var array Task hashes from the surrounding simulated request. */
+	private $scheduled_task_hashes;
+
 	/** Prepare an isolated transport and hold delivery until queue assertions finish. */
 	public function set_up() {
 		parent::set_up();
+		// Use DELETE rather than delete_all(), whose TRUNCATE commits the WordPress
+		// test transaction and leaks campaign fixtures into later cases. The request-local
+		// duplicate cache must not retain jobs or reused post IDs from earlier cases.
+		global $wpdb;
+		foreach ( array( 'tasks', 'automation_rules', 'subscribers', 'email_logs' ) as $name ) {
+			$table = noptin()->db()->store->get( $name )->get_db_table_name();
+			$wpdb->query( "DELETE FROM $table" );
+		}
+		$hashes = new ReflectionProperty( Tasks::class, 'scheduled_tasks' );
+		$hashes->setAccessible( true );
+		$this->scheduled_task_hashes = $hashes->getValue();
+		$hashes->setValue( null, array() );
+		
 		$this->original_smart_tags = noptin()->emails->tags->smart_tags;
 		$this->request_globals = array();
 		foreach ( array( 'noptin_current_trigger_args', 'noptin_email_force_skip', 'noptin_email_meta_data', 'noptin_current_title_tag', 'noptin_current_task_user', 'current_noptin_task' ) as $key ) {
@@ -61,12 +77,11 @@ class Test_Post_Email_Background extends Noptin_Regression_Test_Case {
 			$this->rule_caches[] = array( $handler, $rules->getValue( $handler ) );
 			$rules->setValue( $handler, null );
 		}
+		
 		$this->admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $this->admin );
 		$this->licensed = true;
 		update_option( 'noptin_options', array() );
-		noptin()->db()->delete_all( 'subscribers' );
-		noptin()->db()->delete_all( 'email_logs' );
 		update_option( 'timezone_string', 'UTC' );
 		update_option( 'gmt_offset', 0 );
 		add_filter( 'get_noptin_option_allow_editors', '__return_false' );
@@ -105,6 +120,9 @@ class Test_Post_Email_Background extends Noptin_Regression_Test_Case {
 				unset( $GLOBALS[ $key ] );
 			}
 		}
+		$hashes = new ReflectionProperty( Tasks::class, 'scheduled_tasks' );
+		$hashes->setAccessible( true );
+		$hashes->setValue( null, $this->scheduled_task_hashes );
 		parent::tear_down();
 	}
 
@@ -732,7 +750,11 @@ class Test_Post_Email_Background extends Noptin_Regression_Test_Case {
 	 * @param string $family Notification or digest.
 	 */
 	public function test_author_content_cannot_execute_coupon_tags( $format, $family ) {
-		noptin()->db()->delete_all( 'tasks' );
+		global $wpdb;
+		foreach ( array( 'tasks', 'automation_rules', 'subscribers', 'email_logs' ) as $name ) {
+			$table = noptin()->db()->store->get( $name )->get_db_table_name();
+			$wpdb->query( "DELETE FROM $table" );
+		}
 		noptin()->db()->delete_all( 'automation_rules' );
 		$executions = 0;
 		noptin()->emails->tags->add_tag( 'noptin_coupon_code', array( 'callback' => static function () use ( &$executions ) {
@@ -768,6 +790,36 @@ class Test_Post_Email_Background extends Noptin_Regression_Test_Case {
 		if ( 'notification' === $family ) {
 			$this->assertStringContainsString( $payload, Noptin_Test_Email_Sender::$subject );
 		}
+	}
+
+	/** @return array Formats and visibility changes before the queued publication runs. */
+	public static function private_notification_cases() {
+		$cases = array();
+		foreach ( array( 'normal', 'plain_text', 'visual' ) as $format ) {
+			foreach ( array( 'password', 'draft' ) as $visibility ) {
+				$cases[ "$format-$visibility" ] = array( $format, $visibility );
+			}
+		}
+		return $cases;
+	}
+
+	/**
+	 * Recheck visibility when the background action runs, rather than when it queues.
+	 *
+	 * @dataProvider private_notification_cases
+	 * @param string $format Email format.
+	 * @param string $visibility Visibility change after publication.
+	 */
+	public function test_post_notification_excludes_protected_or_unpublished_content( $format, $visibility ) {
+		$source = $this->source( 'automation_rule_post_published', $format );
+		$post = self::factory()->post->create( array( 'post_status' => 'publish', 'post_author' => $this->admin, 'post_content' => 'Private notification sentinel' ) );
+		wp_update_post( array_merge( array( 'ID' => $post ), 'password' === $visibility ? array( 'post_password' => 'secret' ) : array( 'post_status' => 'draft' ) ) );
+		wp_set_current_user( 0 );
+		$this->process_tasks( 'noptin_force_trigger_new_post_notification', array( 'args' => wp_json_encode( array( $post ) ) ) );
+		$this->process_tasks( 'noptin_run_automation_rule', array( 'primary_id' => (int) $source->get( 'automation_rule' ) ) );
+		$this->assertCount( 0, $this->newsletters( $source ) );
+		$this->assert_queue( 0 );
+		$this->assertEmpty( Noptin_Test_Email_Sender::$recipients );
 	}
 
 	/**

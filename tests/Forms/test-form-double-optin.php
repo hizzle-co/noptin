@@ -188,19 +188,15 @@ class Test_Form_Double_Optin extends Noptin_Regression_Test_Case {
 			send_new_noptin_subscriber_double_optin_email( $id, true );
 			$assert( array() === $attempts, 'Forced resend must respect custom confirmation delivery.' );
 			$custom = false;
-			// Simulate the import marker without running unrelated import callbacks.
-			$prior_import_count = $GLOBALS['wp_actions']['noptin_subscribers_before_import_item'] ?? null;
-			$GLOBALS['wp_actions']['noptin_subscribers_before_import_item'] = 1;
-			try {
-				add_noptin_subscriber( array( 'email' => $new_email(), 'status' => 'pending' ) );
-				$assert( 0 === $mails, 'Imported pending contacts must not receive automatic confirmation.' );
-			} finally {
-				if ( null === $prior_import_count ) {
-					unset( $GLOBALS['wp_actions']['noptin_subscribers_before_import_item'] );
-				} else {
-					$GLOBALS['wp_actions']['noptin_subscribers_before_import_item'] = $prior_import_count;
-				}
-			}
+			// Use the actual import scope; a historical import hook must not suppress later signups.
+			wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+			$request = new WP_REST_Request( 'POST', '/noptin/v1/subscribers/batch' );
+			$request->set_body_params( array( 'import' => array( array( 'email' => $new_email(), 'status' => 'pending' ) ) ) );
+			$response = rest_do_request( $request );
+			$assert( ! $response->is_error() && empty( $response->get_data()['import'][0]['is_error'] ), 'Import must succeed.' );
+			$assert( 0 === $mails, 'Imported pending contacts must not receive automatic confirmation.' );
+			add_noptin_subscriber( array( 'email' => $new_email(), 'status' => 'pending' ) );
+			$assert( 1 === $mails, 'A later ordinary signup must still receive its confirmation.' );
 
 		} finally {
 			foreach ( $emails as $email ) {
