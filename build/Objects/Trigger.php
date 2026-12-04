@@ -457,7 +457,7 @@ class Trigger extends \Hizzle\Noptin\Automation_Rules\Triggers\Trigger {
 		// Check for any changes that shouldn't be allowed.
 		if ( ! empty( $args['unserialize'] ) ) {
 			foreach ( $args['unserialize'] as $key => $original_value ) {
-				$current_value = $prepared['smart_tags']->replace_in_text_field( '[[' . $key . ']]' );
+				$current_value = \Hizzle\Noptin\Core\Dynamic_Content_Tags::restore_literals( $prepared['smart_tags']->replace_in_text_field( '[[' . $key . ']]' ) );
 				if ( noptin_clean( $original_value ) !== $current_value ) {
 					throw new \Exception(
 						sprintf(
