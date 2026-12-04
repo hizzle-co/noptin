@@ -2,23 +2,24 @@
     "packages": [
         {
             "name": "hizzle/store",
-            "version": "0.3.2",
-            "version_normalized": "0.3.2.0",
+            "version": "0.3.3",
+            "version_normalized": "0.3.3.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/hizzle-co/datastore.git",
-                "reference": "e64abf61da48593b42ad8d8c24bffb04dc646e17"
+                "reference": "d214bc64db9ffec4d7881832ae97dcfc49c549ce"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/hizzle-co/datastore/zipball/e64abf61da48593b42ad8d8c24bffb04dc646e17",
-                "reference": "e64abf61da48593b42ad8d8c24bffb04dc646e17",
+                "url": "https://api.github.com/repos/hizzle-co/datastore/zipball/d214bc64db9ffec4d7881832ae97dcfc49c549ce",
+                "reference": "d214bc64db9ffec4d7881832ae97dcfc49c549ce",
                 "shasum": ""
             },
             "require": {
                 "php": ">=5.3.0"
             },
-            "time": "2026-11-23T05:30:25+00:00",
+            "time": "2026-12-04T16:24:43+00:00",
+            "published-time": "2026-12-04T16:31:38+00:00",
             "type": "library",
             "installation-source": "dist",
             "autoload": {
@@ -47,7 +48,7 @@
             ],
             "support": {
                 "issues": "https://github.com/hizzle-co/datastore/issues",
-                "source": "https://github.com/hizzle-co/datastore/tree/0.3.2"
+                "source": "https://github.com/hizzle-co/datastore/tree/0.3.3"
             },
             "install-path": "../hizzle/store"
         },
