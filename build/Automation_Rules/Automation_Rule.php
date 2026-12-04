@@ -109,7 +109,8 @@ class Automation_Rule extends \Hizzle\Store\Record {
 			if ( isset( $this->parse_action_settings_context['normalizer'] ) ) {
 				$value = call_user_func( $this->parse_action_settings_context['normalizer'], $value );
 			}
-			$parser = $this->parse_action_settings_context['parser'];
+
+			$parser  = $this->parse_action_settings_context['parser'];
 			$default = $this->parse_action_settings_context['method'];
 			$methods = $this->parse_action_settings_context['methods'];
 			foreach ( $value as $key => $setting ) {
@@ -130,9 +131,13 @@ class Automation_Rule extends \Hizzle\Store\Record {
 	 */
 	private function resolve_action_setting( $value, $parser, $method ) {
 		if ( is_string( $value ) ) {
-			$decoded = json_decode( $value, true );
+			$decoded = json_decode( $value );
 			if ( JSON_ERROR_NONE === json_last_error() ) {
-				$value = $decoded;
+				// Preserve JSON strings and object shapes while safely replacing their values.
+				$decoded = map_deep( $decoded, function ( $item ) use ( $parser, $method ) {
+					return $this->resolve_action_setting( $item, $parser, $method );
+				} );
+				return wp_json_encode( $decoded, JSON_PRESERVE_ZERO_FRACTION );
 			}
 		}
 		if ( is_array( $value ) ) {
@@ -145,20 +150,6 @@ class Automation_Rule extends \Hizzle\Store\Record {
 	}
 
 	/**
-	 * Resolve implicit action data using the current execution's parser.
-	 * @param string $value Template for an implicit event field.
-	 * @param string $method Replacement escaping method.
-	 * @return string Literal event value, or the template outside execution.
-	 */
-	public function resolve_action_value( $value, $method = 'replace_in_content' ) {
-		if ( null === $this->parse_action_settings_context ) {
-			return $value;
-		}
-		$parser = $this->parse_action_settings_context['parser'];
-		return \Hizzle\Noptin\Core\Dynamic_Content_Tags::restore_literals( $parser->$method( $value ) );
-	}
-
-	/**
 	 * Sets the action settings.
 	 *
 	 * @param string|array $value Action settings.
@@ -166,9 +157,11 @@ class Automation_Rule extends \Hizzle\Store\Record {
 	public function set_action_settings( $value ) {
 		$value = empty( $value ) ? array() : maybe_unserialize( $value );
 		$value = is_array( $value ) ? $value : array();
+
 		if ( null !== $this->parse_action_settings_context ) {
 			unset( $this->parse_action_settings_context['resolved'] );
 		}
+
 		$this->set_prop( 'action_settings', $value );
 		$this->sanitize_action_settings();
 	}
@@ -776,6 +769,7 @@ class Automation_Rule extends \Hizzle\Store\Record {
 
 		// Editor serialization must never evaluate action templates or invoke callbacks.
 		$execution_context = $this->parse_action_settings_context;
+
 		$this->parse_action_settings_context = null;
 		try {
 			$prepared = parent::get_data( $context );
@@ -783,6 +777,7 @@ class Automation_Rule extends \Hizzle\Store\Record {
 			$this->parse_action_settings_context = $execution_context;
 		}
 		$prepared['action_settings'] = $this->get_action_settings( 'edit' );
+
 		$settings = array();
 		$trigger  = $this->get_trigger();
 		if ( ! empty( $trigger ) ) {
