@@ -439,6 +439,12 @@ class Generator {
 		return preg_replace( '/<(script|svg|iframe|meta|object|embed|applet|link)[^>]*?>.*?<\/\1>/is', '', $content );
 	}
 
+	/**
+	 * Expand item lists while retaining literal protection for subsequent email parsing.
+	 *
+	 * @param string $content Email template.
+	 * @return string Intermediate email markup.
+	 */
 	public static function handle_item_lists_shortcode( $content ) {
 		global $shortcode_tags;
 
@@ -1109,7 +1115,8 @@ class Generator {
 	public function make_links_trackable_callback( $matches ) {
 
 		// Prepare base tracking url && args.
-		$url = str_replace( '&amp;', '&', $matches[2] );
+		$url = \Hizzle\Noptin\Core\Dynamic_Content_Tags::restore_literals( $matches[2] );
+		$url = str_replace( '&amp;', '&', $url );
 
 		// Skip action page URLs.
 		if ( ! noptin_is_action_url( $url ) ) {
