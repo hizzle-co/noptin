@@ -52,11 +52,14 @@ class Test_Datastore_Write_Abilities extends Noptin_Regression_Test_Case {
 		$GLOBALS['wp_rest_server'] = null;
 		rest_get_server();
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		// Fixture capabilities avoid WordPress's network-only user-management restrictions.
+		wp_get_current_user()->add_cap( 'create_write_fixture_records' );
+		wp_get_current_user()->add_cap( 'edit_write_fixture_records' );
 		$this->collection = new Hizzle\Store\Collection( 'noptin', array(
 			'name' => 'write_fixture_records', 'singular_name' => 'write_fixture_record',
 			'object' => Write_Ability_Fixture_Record::class,
 			'hidden' => array( 'id', 'internal' ), 'ignore' => array( 'ignored' ),
-			'capabilities' => array( 'read' => 'read', 'create' => 'create_users', 'edit' => 'edit_users' ),
+			'capabilities' => array( 'read' => 'read', 'create' => 'create_write_fixture_records', 'edit' => 'edit_write_fixture_records' ),
 			'keys' => array( 'primary' => array( 'id' ), 'unique' => array( 'slug', 'external_id', 'email' ) ),
 			'props' => array(
 				'id' => array( 'type' => 'BIGINT', 'extra' => 'AUTO_INCREMENT' ),

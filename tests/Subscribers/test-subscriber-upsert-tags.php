@@ -129,6 +129,63 @@ class Test_Subscriber_Upsert_Tags extends Noptin_Regression_Test_Case {
 		$this->assertSame( array( 'Replacement' ), noptin_get_subscriber( $id )->get( 'tags' ) );
 	}
 
+	/** Import updates emit only Imported, and later writes in the same request work normally. */
+	public function test_import_suppresses_lifecycle_events_without_leaking_batch_state() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		unset( $GLOBALS['noptin_subscribers_batch_action'] );
+		$email = $this->new_address();
+		$new_email = $this->new_address();
+		$id = add_noptin_subscriber( array( 'email' => $email, 'tags' => array( 'Keep' ) ) );
+		$events = array();
+		add_action( 'all', static function ( $hook, $args = null ) use ( &$events, $email, $new_email ) {
+			if ( 0 === strpos( $hook, 'noptin_fire_object_trigger_' ) && is_array( $args ) && in_array( $args['email'] ?? '', array( $email, $new_email ), true ) ) {
+				$events[] = $hook;
+			}
+		}, 10, 2 );
+
+		$request = new WP_REST_Request( 'POST', '/noptin/v1/subscribers/batch' );
+		$request->set_body_params( array( 'update' => true, 'import' => array(
+			array( 'email' => $email, 'tags' => 'Added', 'first_name' => 'Imported' ),
+			array( 'email' => $email, 'tags' => '' ),
+			array( 'email' => $new_email, 'tags' => 'New tag', 'status' => 'subscribed' ),
+		) ) );
+		$response = rest_do_request( $request );
+		$this->assertFalse( $response->is_error() );
+		$this->assertSame( array_fill( 0, 3, 'noptin_fire_object_trigger_noptin_subscribers_import_item' ), $events );
+		$this->assertArrayNotHasKey( 'noptin_subscribers_batch_action', $GLOBALS );
+		$this->assertSame( array( 'Keep', 'Added' ), noptin_get_subscriber( $id )->get( 'tags' ) );
+
+		$events = array();
+		$subscriber = noptin_get_subscriber( $id );
+		$subscriber->set_first_name( 'Ordinary update' );
+		$subscriber->set( 'tags::add', 'Outside import' );
+		$subscriber->save();
+		$this->assertContains( 'noptin_fire_object_trigger_noptin_subscriber_saved', $events );
+		$this->assertContains( 'noptin_fire_object_trigger_noptin_subscriber_added_to_tags', $events );
+	}
+
+	/** Nested batch calls restore the enclosing import before its next row runs. */
+	public function test_nested_batch_restores_outer_operation() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		unset( $GLOBALS['noptin_subscribers_batch_action'] );
+		$email = $this->new_address();
+		$id = add_noptin_subscriber( array( 'email' => $email ) );
+		$observed = array();
+		add_action( 'noptin_subscribers_import_item', static function () use ( &$observed, $id ) {
+			$observed[] = $GLOBALS['noptin_subscribers_batch_action'] ?? null;
+			$request = new WP_REST_Request( 'POST', '/noptin/v1/subscribers/batch' );
+			$request->set_body_params( array( 'update' => array( array( 'id' => $id, 'first_name' => 'Nested update' ) ) ) );
+			rest_do_request( $request );
+			$observed[] = $GLOBALS['noptin_subscribers_batch_action'] ?? null;
+		} );
+		$request = new WP_REST_Request( 'POST', '/noptin/v1/subscribers/batch' );
+		$request->set_body_params( array( 'update' => true, 'import' => array( array( 'email' => $email, 'tags' => 'Imported' ) ) ) );
+		$response = rest_do_request( $request );
+		$this->assertFalse( $response->is_error() );
+		$this->assertSame( array( 'import', 'import' ), $observed );
+		$this->assertArrayNotHasKey( 'noptin_subscribers_batch_action', $GLOBALS );
+	}
+
 	/** Both import inputs contribute additions for string and array representations. */
 	public function test_import_combines_base_and_explicit_additions() {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );

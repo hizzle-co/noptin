@@ -69,11 +69,13 @@ class Test_Datastore_Delete_Ability extends Noptin_Regression_Test_Case {
 		$GLOBALS['wp_rest_server'] = null;
 		rest_get_server();
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		// A fixture capability can be granted to site users on both single-site and multisite.
+		wp_get_current_user()->add_cap( 'delete_fixture_records' );
 		$this->collection = new Hizzle\Store\Collection( 'noptin', array(
 			'name' => 'delete_fixture_records', 'singular_name' => 'delete_fixture_record',
 			'object' => Hizzle\Store\Record::class,
 			'capabillity' => 'read',
-			'capabilities' => array( 'read' => 'read', 'delete' => 'delete_users' ),
+			'capabilities' => array( 'read' => 'read', 'delete' => 'delete_fixture_records' ),
 			'keys' => array( 'primary' => array( 'id' ), 'unique' => array( 'slug', 'external_id', 'email' ) ),
 			'props' => array(
 				'id' => array( 'type' => 'BIGINT' ),
@@ -175,7 +177,7 @@ class Test_Datastore_Delete_Ability extends Noptin_Regression_Test_Case {
 		$this->assertFalse( $this->ability->check_permissions( array( 'slug' => 'missing' ) ) );
 		$this->assertSame( 0, $this->controller->lookups );
 		$this->assertSame( 4, $this->row_count() );
-		wp_get_current_user()->add_cap( 'delete_users' );
+		wp_get_current_user()->add_cap( 'delete_fixture_records' );
 		$this->assertTrue( $this->ability->check_permissions( array( 'external_id' => 103 ) ) );
 		$this->assertSame( array( 'deleted' => true ), $this->ability->execute( array( 'external_id' => 103 ) ) );
 		$this->assertSame( 3, $this->row_count() );
