@@ -894,7 +894,7 @@ function noptin_has_enabled_double_optin() {
 function send_new_noptin_subscriber_double_optin_email( $id, $force = false ) {
 
 	// Don't send double opt-in emails for imported subscribers.
-	if ( did_action( 'noptin_subscribers_before_import_item' ) && doing_action( 'noptin_subscriber_created' ) ) {
+	if ( 'import' === ( $GLOBALS['noptin_subscribers_batch_action'] ?? null ) && doing_action( 'noptin_subscriber_created' ) ) {
 		return false;
 	}
 
