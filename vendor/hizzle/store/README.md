@@ -450,10 +450,17 @@ Run `php tests/query-dates.php /path/to/wordpress` to check datetime filters aga
 an installed WordPress date-query implementation without connecting to the database.
 In the standard local plugin directory layout, the WordPress path is optional.
 
+Run `php tests/query-aggregate-security.php /path/to/wordpress` to check aggregate
+SQL identifier validation and quoting using WordPress's real `wpdb::prepare()`,
+without connecting to the database. The WordPress path is optional locally.
+Run `php tests/query-identifiers.php /path/to/wordpress` for registered table and
+column names, qualified joins, projections, counts, sorting, and metadata exclusions.
+This also runs the aggregate alias security checks without executing database queries.
+
 ## Requirements
 
 - PHP >= 5.3.0
-- WordPress >= 4.7.0
+- WordPress >= 6.2.0
 
 ## Granular REST capabilities
 
@@ -485,3 +492,54 @@ without granular capabilities receive an empty permissions object, preserving th
 existing UI behavior. For these collections, bulk and batch endpoints also keep
 their legacy create-permission gate, and remote actions continue through the
 existing update-permission callback. Per-record authorization still applies.
+
+
+## Property descriptions for abilities
+
+Props can provide agent guidance independently of their ordinary REST description:
+
+```php
+array(
+    'description'                  => 'The stored preference.',
+    'read_abilities_description'   => 'Filter records by this preference.',
+    'write_abilities_description'  => 'Set this preference using its stored value.',
+    'create_abilities_description' => 'Choose the initial preference.',
+    'update_abilities_description' => 'Replace the existing preference.',
+    'delete_abilities_description' => 'Identify the preference to remove.',
+)
+```
+
+Call `$prop->get_abilities_description( $operation )` with `read`, `create`,
+`update`, `write`, or `delete`. Create and update use their specific description,
+then `write_abilities_description`, then the normal `description`. Read, write,
+and delete use their specific description and then the normal description.
+The optional second argument supplies a contextual fallback, such as an exclusion
+filter's generated description. A NULL override means unset; an empty string is
+an explicit override. These descriptions do not change ordinary REST schemas.
+
+For dynamic guidance, use the filter instead of configuring every property:
+
+```php
+add_filter(
+    'hizzle_store_prop_abilities_description',
+    static function ( $description, $operation, $prop ) {
+        if ( 'example_people' === $prop->collection && 'preference' === $prop->name ) {
+            return $description . ' This is a configurable preference.';
+        }
+        return $description;
+    },
+    10,
+    3
+);
+```
+
+The getter adds field-options lookup guidance when the property has choices or
+accepts tokens, its collection exists, and the field-options read operation is
+enabled. The filter runs last on every call and receives the complete description,
+operation, and Prop instance. It can prepend guidance, replace the whole description,
+or remove the generated lookup text. Ordinary REST descriptions stay unchanged.
+
+Ability schema builders should call `$prop->get_abilities_description( $operation,
+$fallback )` directly. `Abilities::describe_field( $collection, $prop, $fallback,
+$operation )` remains a backwards-compatible wrapper. It forwards the explicit
+collection to the getter and returns the fallback unchanged when no property exists.

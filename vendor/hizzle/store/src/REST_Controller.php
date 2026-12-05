@@ -473,7 +473,12 @@ class REST_Controller extends \WP_REST_Controller {
 			}
 
 			$result = $object->save();
-			return is_wp_error( $result ) ? $result : $this->get_object( $object->get_id() );
+
+			if ( is_wp_error( $result ) ) {
+				return $result;
+			}
+
+			return $this->get_object( $object->get_id() );
 		} catch ( Store_Exception $e ) {
 			return new \WP_Error( $e->getErrorCode(), $e->getMessage(), $e->getErrorData() );
 		}
@@ -1477,9 +1482,9 @@ class REST_Controller extends \WP_REST_Controller {
 			$skip_data = 'update' === $action && ! empty( $bulk_update );
 
 			// Scope the operation to this batch, including nested requests and failures.
-			$flag_key      = $collection->get_full_name() . '_batch_action';
-			$had_flag      = array_key_exists( $flag_key, $GLOBALS );
-			$previous_flag = $GLOBALS[ $flag_key ] ?? null;
+			$flag_key             = $collection->get_full_name() . '_batch_action';
+			$had_flag             = array_key_exists( $flag_key, $GLOBALS );
+			$previous_flag        = $GLOBALS[ $flag_key ] ?? null;
 			$GLOBALS[ $flag_key ] = $action;
 
 			try {
