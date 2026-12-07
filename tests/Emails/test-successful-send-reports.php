@@ -1,0 +1,106 @@
+<?php
+require_once dirname( __DIR__ ) . '/includes/class-regression-test-case.php';
+
+/** Send attempts remain available while dashboard aggregates count only successes. */
+class Test_Successful_Send_Reports extends Noptin_Regression_Test_Case {
+	/** Check persisted outcomes and REST aggregation without sending external email. */
+	public function test_attempts_and_successful_report_totals() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$campaign_id = self::factory()->post->create( array( 'post_type' => 'noptin-campaign', 'post_status' => 'draft' ) );
+		$logs = '\Hizzle\Noptin\Emails\Logs\Main';
+		$failed = $logs::create( 'send', $campaign_id, 'retry@example.test', 0 );
+		$this->assertFalse( is_wp_error( $failed ) );
+		$this->assertSame( '0', (string) $logs::get( $failed )->get( 'activity_info' ) );
+		$logs::create( 'send', $campaign_id, 'retry@example.test', 1 );
+		$logs::create( 'send', $campaign_id, 'failed@example.test', 0 );
+		$logs::create( 'send', $campaign_id, 'legacy@example.test' );
+		$logs::create( 'open', $campaign_id, 'retry@example.test' );
+		$logs::create( 'click', $campaign_id, 'retry@example.test', 'https://example.test/' );
+		$logs::create( 'unsubscribe', $campaign_id, 'retry@example.test' );
+		$this->assertSame( 4, (int) $logs::query( array( 'campaign_id' => $campaign_id, 'activity' => 'send' ), 'count' ) );
+
+		$params = array(
+            'campaign_id' => $campaign_id,
+            'aggregate' => array( 'email' => array( array( 'function' => 'COUNT', 'distinct' => true, 'as' => 'count_unique' ) ) ),
+            'groupby' => array( 'activity' => 'activity', 'campaign_id' => 'campaign_id' ),
+        );
+        $rows = array();
+        foreach ( array( array( 'activity' => 'send', 'activity_info' => '1' ), array( 'activity_not' => 'send' ) ) as $filters ) {
+            $request = new WP_REST_Request( 'GET', '/noptin/v1/email_logs/aggregate' );
+            $request->set_query_params( array_merge( $params, $filters ) );
+            $response = rest_get_server()->dispatch( $request );
+            $this->assertSame( 200, $response->get_status() );
+            $rows = array_merge( $rows, $response->get_data() );
+        }
+        $totals = array_column( $rows, 'count_unique', 'activity' );
+        foreach ( array( 'send', 'open', 'click', 'unsubscribe' ) as $activity ) {
+            $this->assertSame( 1, (int) $totals[ $activity ], $activity );
+        }
+    }
+
+    /** @var bool Whether the isolated transport should throw a failure. */
+    private $transport_failure = true;
+
+    /** Replace the real mail transport with an isolated test method. */
+    public function sending_function() {
+        return array( $this, 'send_result' );
+    }
+
+    /** Simulate success or a transport exception without sending email. */
+    public function send_result() {
+        if ( $this->transport_failure ) {
+            throw new RuntimeException( 'Simulated SMTP transport error.' );
+        }
+        return true;
+    }
+
+    /** Persist transport errors per recipient while leaving successful metadata empty. */
+    public function test_sender_persists_error_metadata() {
+        $parent_id = self::factory()->post->create( array( 'post_type' => 'noptin-campaign', 'post_status' => 'draft' ) );
+        $campaign_id = self::factory()->post->create( array( 'post_type' => 'noptin-campaign', 'post_status' => 'draft', 'post_parent' => $parent_id ) );
+        add_filter( 'noptin_email_sending_function', array( $this, 'sending_function' ) );
+        foreach ( array( true, false ) as $failure ) {
+            $this->transport_failure = $failure;
+            $result = \Hizzle\Noptin\Emails\Sender::send( array(
+                'recipients' => array( 'one@example.test', 'two@example.test' ),
+                'subject' => 'Transport outcome regression',
+                'message' => 'No external email is sent.',
+                'campaign_id' => $campaign_id,
+            ) );
+            $this->assertSame( ! $failure, $result );
+            $this->assertSame( $failure ? 0 : 2, (int) get_post_meta( $campaign_id, '_noptin_sends', true ) );
+            $this->assertSame( $failure ? 0 : 2, (int) get_post_meta( $parent_id, '_noptin_sends', true ) );
+        }
+        $logs = \Hizzle\Noptin\Emails\Logs\Main::query( array( 'campaign_id' => $campaign_id, 'activity' => 'send' ) );
+        $this->assertCount( 4, $logs );
+        foreach ( $logs as $log ) {
+            if ( '0' === (string) $log->get( 'activity_info' ) ) {
+                $this->assertSame( 'Simulated SMTP transport error.', $log->get_meta( 'error' ) );
+            } else {
+                $this->assertSame( '1', (string) $log->get( 'activity_info' ) );
+                $this->assertArrayNotHasKey( 'error', $log->get_metadata() );
+            }
+        }
+    }
+
+    /** Preparation failures produce a skipped event without a transport attempt or legacy activity write. */
+    public function test_preparation_failure_logs_skipped_send() {
+        $campaign_id = self::factory()->post->create( array( 'post_type' => 'noptin-campaign', 'post_status' => 'draft' ) );
+        $subscriber_id = add_noptin_subscriber( array( 'email' => 'unsubscribed@example.test', 'status' => 'unsubscribed' ) );
+        $this->assertTrue( is_numeric( $subscriber_id ) );
+        $before = noptin_get_subscriber( $subscriber_id )->get_activity();
+        $campaign = new \Hizzle\Noptin\Emails\Email( $campaign_id );
+        $result = $campaign->send_to( 'unsubscribed@example.test', false );
+        $this->assertWPError( $result );
+        $logs = \Hizzle\Noptin\Emails\Logs\Main::query( array( 'campaign_id' => $campaign_id ) );
+        $this->assertCount( 1, $logs );
+        $log = reset( $logs );
+        $this->assertSame( 'send_skipped', $log->get( 'activity' ) );
+        $this->assertSame( 'unsubscribed@example.test', $log->get( 'email' ) );
+        $this->assertSame( $result->get_error_message(), $log->get_meta( 'error' ) );
+        $this->assertSame( $result->get_error_code(), $log->get_meta( 'error_code' ) );
+        $this->assertSame( 'preparation', $log->get_meta( 'stage' ) );
+        $this->assertSame( $before, noptin_get_subscriber( $subscriber_id )->get_activity() );
+        $this->assertSame( 0, (int) \Hizzle\Noptin\Emails\Logs\Main::query( array( 'campaign_id' => $campaign_id, 'activity' => 'send' ), 'count' ) );
+    }
+}

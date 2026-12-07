@@ -160,24 +160,15 @@ class Sender {
 			foreach ( self::$args['recipients'] as $recipient ) {
 				$subscriber = noptin_get_subscriber( $recipient );
 
-				if ( $subscriber->exists() ) {
-					if ( empty( $result ) ) {
-						$subscriber->record_activity(
-							sprintf(
-								// Don't translate this string.
-								// We'll use it when handling customer support.
-								'Failed sending an email to %1$s with the subject %2$s',
-								sanitize_email( $recipient ),
-								wp_specialchars_decode( self::$args['subject'] ) . '<code>' . esc_html( $error ) . '</code>'
-							)
-						);
-					} else {
-						$subscriber->record_sent_campaign( self::$args['campaign_id'] );
-					}
+				if ( $subscriber->exists() && ! empty( $result ) ) {
+					$subscriber->record_sent_campaign( self::$args['campaign_id'] );
 				}
 
 				if ( apply_filters( 'noptin_log_email_send', true, $result, self::$args ) ) {
-					increment_noptin_campaign_stat( self::$args['campaign_id'], '_noptin_sends' );
+					if ( ! empty( $result ) ) {
+						increment_noptin_campaign_stat( self::$args['campaign_id'], '_noptin_sends' );
+					}
+
 					\Hizzle\Noptin\Emails\Logs\Main::create(
 						'send',
 						self::$args['campaign_id'],
