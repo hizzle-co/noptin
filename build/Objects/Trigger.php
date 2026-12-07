@@ -380,21 +380,6 @@ class Trigger extends \Hizzle\Noptin\Automation_Rules\Triggers\Trigger {
 			return;
 		}
 
-		// Record activity.
-		if ( ! empty( $args['url'] ) && ! empty( $args['email'] ) ) {
-			noptin_record_subscriber_activity(
-				$args['email'],
-				trim(
-					sprintf(
-						'%s <a href="%s">view</a> %s',
-						$this->get_name(),
-						esc_url_raw( $args['url'] ),
-						! empty( $args['activity'] ) ? ' - ' . $args['activity'] : ''
-					)
-				)
-			);
-		}
-
 		$this->trigger( $subject, $args );
 	}
 
