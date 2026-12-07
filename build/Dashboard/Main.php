@@ -98,6 +98,7 @@ class Main {
 		}
 
 		$data = array(
+			'config'              => \Hizzle\Noptin\Extensions\Catalog::config(),
 			'brand'               => noptin()->white_label->get_details(),
 			'subscriber_statuses' => noptin_get_subscriber_statuses(),
 			'plugins'             => $plugins,
