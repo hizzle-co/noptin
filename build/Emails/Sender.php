@@ -178,7 +178,13 @@ class Sender {
 
 				if ( apply_filters( 'noptin_log_email_send', true, $result, self::$args ) ) {
 					increment_noptin_campaign_stat( self::$args['campaign_id'], '_noptin_sends' );
-					\Hizzle\Noptin\Emails\Logs\Main::create( 'send', self::$args['campaign_id'], $recipient, (int) $result );
+					\Hizzle\Noptin\Emails\Logs\Main::create(
+						'send',
+						self::$args['campaign_id'],
+						$recipient,
+						(int) $result,
+						empty( $error ) ? array() : array( 'error' => $error )
+					);
 				}
 			}
 		}
