@@ -800,7 +800,28 @@ class Main {
 			'token'   => wp_generate_uuid4(),
 			'expires' => time() + self::LOCK_TTL,
 		);
-		if ( ! add_option( self::LOCK_KEY, $lock, '', false ) ) {
+
+		global $wpdb;
+		// add_option() can upsert after a concurrent cache miss. A plain insert
+		// lets the unique option_name index decide which sender owns the lease.
+		$suppressed = $wpdb->suppress_errors();
+		try {
+			$inserted = $wpdb->insert(
+				$wpdb->options,
+				array(
+					'option_name'  => self::LOCK_KEY,
+					'option_value' => maybe_serialize( $lock ),
+					'autoload'     => 'no',
+				),
+				array( '%s', '%s', '%s' )
+			);
+		} finally {
+			// Duplicate-key contention is expected; restore the caller's error policy.
+			$wpdb->suppress_errors( $suppressed );
+			self::clear_lock_cache();
+		}
+
+		if ( 1 !== $inserted ) {
 			return false;
 		}
 
@@ -859,6 +880,11 @@ class Main {
 			array( '%s', '%s' )
 		);
 
+		self::clear_lock_cache();
+	}
+
+	/** Refresh cached options after lock writes, including another sender's replacement. */
+	private static function clear_lock_cache() {
 		wp_cache_delete( self::LOCK_KEY, 'options' );
 		wp_cache_delete( 'alloptions', 'options' );
 		wp_cache_delete( 'notoptions', 'options' );
@@ -937,6 +963,7 @@ class Main {
 	 */
 	public static function release_lock() {
 		$token = self::$lock_token;
+
 		self::$lock_token = '';
 		if ( '' === $token ) {
 			return;

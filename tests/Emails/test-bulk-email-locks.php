@@ -102,6 +102,31 @@ class Test_Bulk_Email_Locks extends Noptin_Regression_Test_Case {
 		$this->assertSame( $lock, get_option( Main::LOCK_KEY ) );
 	}
 
+	/** Two requests that both observed no lock must not overwrite each other's lease. */
+	public function test_acquisition_preserves_a_concurrent_insert() {
+		global $wpdb;
+		$replacement = array( 'token' => wp_generate_uuid4(), 'expires' => time() + Main::LOCK_TTL );
+		$insert = static function ( $query ) use ( $wpdb, $replacement, &$insert ) {
+			if ( 0 === strpos( $query, 'INSERT INTO' ) && false !== strpos( $query, Main::LOCK_KEY ) ) {
+				remove_filter( 'query', $insert );
+				// A separate request can insert after the current request cached a miss.
+				$wpdb->insert( $wpdb->options, array( 'option_name' => Main::LOCK_KEY, 'option_value' => maybe_serialize( $replacement ), 'autoload' => 'no' ) );
+			}
+			return $query;
+		};
+		add_filter( 'query', $insert );
+		try {
+			$this->assertFalse( Main::acquire_lock() );
+			wp_cache_delete( Main::LOCK_KEY, 'options' );
+			wp_cache_delete( 'notoptions', 'options' );
+			$this->assertSame( $replacement, get_option( Main::LOCK_KEY ) );
+			Main::release_lock();
+			$this->assertSame( $replacement, get_option( Main::LOCK_KEY ) );
+		} finally {
+			remove_filter( 'query', $insert );
+		}
+	}
+
 	/** A sender finishing after its lease was replaced cannot release the new lease. */
 	public function test_old_owner_cannot_release_a_replacement_lock() {
 		$this->assertTrue( Main::acquire_lock() );

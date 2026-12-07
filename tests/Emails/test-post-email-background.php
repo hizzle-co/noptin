@@ -98,6 +98,8 @@ class Test_Post_Email_Background extends Noptin_Regression_Test_Case {
 		remove_action( 'shutdown', array( $GLOBALS['noptin_tasks'], 'run_overdue_tasks_on_shutdown' ), 1 );
 		Bulk::clear_scheduled_tasks();
 		Bulk::release_lock();
+		// Clear simulated foreign leases as fixture state, not as a sender release.
+		delete_option( Bulk::LOCK_KEY );
 		$this->assertTrue( Bulk::acquire_lock() );
 		Noptin_Test_Email_Sender::reset();
 		Noptin_Test_Email_Sender::register();
@@ -111,6 +113,7 @@ class Test_Post_Email_Background extends Noptin_Regression_Test_Case {
 			$rules->setValue( $handler, $cache );
 		}
 		Bulk::release_lock();
+		delete_option( Bulk::LOCK_KEY );
 		Bulk::clear_scheduled_tasks();
 		Noptin_Test_Email_Sender::unregister();
 		Noptin_Test_Email_Sender::reset();
