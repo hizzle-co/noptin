@@ -128,24 +128,6 @@ abstract class Action extends \Hizzle\Noptin\Automation_Rules\Trigger_Action {
 		// Run the action.
 		$result = $this->run( $subject, $rule, $args );
 
-		// Record activity.
-		$subject_email = $this->get_subject_email( $subject, $rule, $args );
-		if ( is_email( $subject_email ) ) {
-			$action  = $this->get_name();
-			$trigger = $rule->get_trigger();
-			$trigger = $trigger ? $trigger->get_name() : $rule->get_trigger_id();
-
-			noptin_record_subscriber_activity(
-				$subject_email,
-				sprintf(
-					// translators: %1 is the trigger, %2 is the action.
-					'Excecuting automation rule, Trigger: %1$s, Action: %2$s.',
-					'<code>' . esc_html( $trigger ) . '</code>',
-					'<code>' . esc_html( $action ) . '</code>'
-				) . ( is_wp_error( $result ) ? ' <span style="color: red;">' . $result->get_error_message() . '</span>' : '' )
-			);
-		}
-
 		if ( is_wp_error( $result ) ) {
 			throw new \Exception( esc_html( $result->get_error_message() ) );
 		}
