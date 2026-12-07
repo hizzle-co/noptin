@@ -63,7 +63,7 @@ namespace {
 	/** Fixture implementation for the isolated regression. */
 	function get_post_time( $format, $gmt, $id ) { return time() - 7200; }
 	/** Fixture implementation for the isolated regression. */
-	function get_option( $key ) { return $GLOBALS['locked'] ? time() : false; }
+	function get_option( $key, $default = false ) { return $GLOBALS['locked'] ? array( 'token' => 'fixture', 'expires' => time() + 60 ) : $default; }
 	/** Fixture implementation for the isolated regression. */
 	function delete_option( $key ) { $GLOBALS['locked'] = false; }
 	/** Fixture implementation for the isolated regression. */

@@ -16,7 +16,7 @@ function esc_html($value) { return htmlspecialchars($value); }
 /** Fixture implementation for the isolated regression. */
 function noptin_email_sending_limit_reached() { return false; }
 /** Fixture implementation for the isolated regression. */
-function get_option($key) { return 0; }
+function get_option($key, $default = false) { return $default; }
 $queue = $queries = $pauses = array();
 /** Fixture implementation for the isolated regression. */
 function get_posts($args) {

@@ -1,0 +1,116 @@
+<?php
+/** Regression coverage for corrupt bulk sender locks in real WordPress options. */
+
+require_once dirname( __DIR__ ) . '/includes/class-regression-test-case.php';
+
+use Hizzle\Noptin\Emails\Bulk\Main;
+
+/** Verify recovery without losing mutual exclusion or racing replacement locks. */
+class Test_Bulk_Email_Locks extends Noptin_Regression_Test_Case {
+
+	/** Start each test without a sender lease. */
+	public function set_up() {
+		parent::set_up();
+		Main::release_lock();
+	}
+
+	/** Restore the option and cache state for the surrounding suite. */
+	public function tear_down() {
+		Main::release_lock();
+		parent::tear_down();
+	}
+
+	/**
+	 * Recover invalid options, including autoloaded options cached before cleanup.
+	 *
+	 * @dataProvider invalid_locks
+	 * @param mixed $value Invalid stored value.
+	 */
+	public function test_invalid_lock_is_replaced( $value ) {
+		foreach ( array( false, true ) as $autoload ) {
+			Main::release_lock();
+			$this->assertTrue( add_option( Main::LOCK_KEY, $value, '', $autoload ) );
+			get_option( Main::LOCK_KEY );
+			wp_load_alloptions();
+
+			$this->assertTrue( Main::acquire_lock(), 'Invalid existing options must not block sending.' );
+			$this->assertTrue( Main::is_process_running() );
+			$this->assertFalse( Main::acquire_lock(), 'Recovery must still exclude a second sender.' );
+		}
+	}
+
+	/**
+	 * Inspecting recovery must clear an invalid lock without acquiring a new one.
+	 *
+	 * @dataProvider invalid_locks
+	 * @param mixed $value Invalid stored value.
+	 */
+	public function test_recovery_check_clears_invalid_lock( $value ) {
+		add_option( Main::LOCK_KEY, $value, '', true );
+		$this->assertFalse( Main::is_process_running() );
+		$this->assertFalse( get_option( Main::LOCK_KEY ) );
+	}
+
+	/** Invalid values that previously blocked sending or caused arithmetic warnings. */
+	public function invalid_locks() {
+		return array(
+			'empty string'   => array( '' ),
+			'zero string'    => array( '0' ),
+			'zero integer'   => array( 0 ),
+			'false'          => array( false ),
+			'null'           => array( null ),
+			'negative'       => array( -1 ),
+			'text'           => array( 'invalid' ),
+			'array'          => array( array( 'unexpected' => 'value' ) ),
+			'legacy timestamp' => array( time() ),
+			'expired array'  => array( array( 'token' => 'expired', 'expires' => time() - 10 ) ),
+			'future array'   => array( array( 'token' => 'future', 'expires' => time() + HOUR_IN_SECONDS ) ),
+			'missing token'  => array( array( 'expires' => time() + Main::LOCK_TTL ) ),
+			'empty token'    => array( array( 'token' => '', 'expires' => time() + Main::LOCK_TTL ) ),
+			'invalid token'  => array( array( 'token' => array( 'bad' ), 'expires' => time() + Main::LOCK_TTL ) ),
+			'invalid expiry' => array( array( 'token' => 'invalid', 'expires' => 'tomorrow' ) ),
+			'expired'        => array( time() - Main::LOCK_TTL - 10 ),
+			'future'         => array( time() + HOUR_IN_SECONDS ),
+			'overflow'       => array( str_repeat( '9', 100 ) ),
+		);
+	}
+
+	/** Live array locks exclude another sender and remain unchanged during checks. */
+	public function test_live_lock_excludes_another_sender() {
+		$this->assertTrue( Main::acquire_lock() );
+		$lock = get_option( Main::LOCK_KEY );
+		$this->assertIsArray( $lock );
+		$this->assertNotEmpty( $lock['token'] );
+		$this->assertIsInt( $lock['expires'] );
+		$this->assertTrue( Main::is_process_running() );
+		$this->assertFalse( Main::acquire_lock() );
+		$this->assertSame( $lock, get_option( Main::LOCK_KEY ) );
+		Main::release_lock();
+		$this->assertFalse( Main::is_process_running() );
+		$this->assertTrue( Main::acquire_lock() );
+		$this->assertNotSame( $lock['token'], get_option( Main::LOCK_KEY )['token'] );
+	}
+
+	/** Reproduce a second sender replacing an invalid lock during conditional cleanup. */
+	public function test_cleanup_preserves_a_concurrent_replacement() {
+		global $wpdb;
+		add_option( Main::LOCK_KEY, '', '', false );
+		$replacement = array( 'token' => wp_generate_uuid4(), 'expires' => time() + Main::LOCK_TTL );
+		$replace = static function ( $query ) use ( $wpdb, $replacement, &$replace ) {
+			if ( 0 === strpos( $query, 'DELETE FROM' ) && false !== strpos( $query, Main::LOCK_KEY ) ) {
+				remove_filter( 'query', $replace );
+				// Bypass the option cache as a concurrent request would.
+				$wpdb->update( $wpdb->options, array( 'option_value' => maybe_serialize( $replacement ) ), array( 'option_name' => Main::LOCK_KEY ) );
+			}
+			return $query;
+		};
+		add_filter( 'query', $replace );
+		try {
+			$this->assertFalse( Main::acquire_lock() );
+			$this->assertSame( $replacement, get_option( Main::LOCK_KEY ) );
+			$this->assertTrue( Main::is_process_running() );
+		} finally {
+			remove_filter( 'query', $replace );
+		}
+	}
+}

@@ -789,28 +789,68 @@ class Main {
 	 * Lock the process so that multiple instances can't run simultaneously.
 	 */
 	public static function acquire_lock() {
-		$lock = get_option( self::LOCK_KEY );
-
-		// Delete stale lock.
-		if ( $lock && ( time() - $lock ) >= self::LOCK_TTL ) {
-			self::release_lock();
-		}
-
-		return add_option( self::LOCK_KEY, time(), '', 'no' );
-	}
-
-	/**
-	 * Checks whether the bulk email sender has a live process lock.
-	 */
-	public static function is_process_running() {
-		$lock = (int) get_option( self::LOCK_KEY );
-
-		if ( $lock && ( time() - $lock ) >= self::LOCK_TTL ) {
-			self::release_lock();
+		if ( self::is_process_running() ) {
 			return false;
 		}
 
-		return ! empty( $lock );
+		return add_option(
+			self::LOCK_KEY,
+			array(
+				'token'   => wp_generate_uuid4(),
+				'expires' => time() + self::LOCK_TTL,
+			),
+			'',
+			false
+		);
+	}
+
+	/**
+	 * Checks for a live sender, reclaiming invalid locks before recovery notices.
+	 *
+	 * @return bool Whether another sending process holds a live lock.
+	 */
+	public static function is_process_running() {
+		// A cached null/false is still an existing option, so use a unique default.
+		$missing = new \stdClass();
+		$lock    = get_option( self::LOCK_KEY, $missing );
+
+		if ( $missing !== $lock && ! self::is_valid_lock( $lock ) ) {
+			global $wpdb;
+
+			// Empty options still prevent add_option(). Only remove the value we
+			// inspected, so another sender's replacement lock cannot be deleted.
+			$wpdb->delete(
+				$wpdb->options,
+				array(
+					'option_name'  => self::LOCK_KEY,
+					'option_value' => (string) maybe_serialize( $lock ),
+				),
+				array( '%s', '%s' )
+			);
+
+			// A lock may have been autoloaded or replaced by another request.
+			wp_cache_delete( self::LOCK_KEY, 'options' );
+			wp_cache_delete( 'alloptions', 'options' );
+			wp_cache_delete( 'notoptions', 'options' );
+		}
+
+		// Cleanup may have raced with a new sender; inspect its replacement too.
+		return self::is_valid_lock( get_option( self::LOCK_KEY, null ) );
+	}
+
+	/**
+	 * Recognizes a live sender lock in the current array format.
+	 *
+	 * @param mixed $lock Stored lock value.
+	 * @return bool Whether the lock represents a current sending process.
+	 */
+	private static function is_valid_lock( $lock ) {
+		if ( ! is_array( $lock ) || empty( $lock['token'] ) || ! is_string( $lock['token'] ) || ! isset( $lock['expires'] ) || ! is_int( $lock['expires'] ) ) {
+			return false;
+		}
+
+		$now = time();
+		return $lock['expires'] > $now && $lock['expires'] <= ( $now + self::LOCK_TTL );
 	}
 
 	/**
