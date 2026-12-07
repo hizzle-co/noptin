@@ -269,31 +269,43 @@ class Main {
 	protected function lock_process() {
 		$lock_duration = apply_filters( $this->cron_hook . '_queue_lock_time', 60 );
 		$option_name   = $this->cron_hook . '_process_lock';
-		$token         = wp_generate_uuid4();
-		$lock          = array(
+		$missing       = new \stdClass();
+		$existing      = get_option( $option_name, $missing );
+
+		if ( $this->is_valid_process_lock( $existing ) ) {
+			return false;
+		}
+
+		if ( $missing !== $existing ) {
+			$this->delete_process_lock( $existing );
+		}
+
+		$token = wp_generate_uuid4();
+		$lock  = array(
 			'token'   => $token,
 			'expires' => time() + max( 1, (int) $lock_duration ),
 		);
 
-		// add_option() is atomic because option names are unique.
-		if ( ! add_option( $option_name, $lock, '', false ) ) {
-			$existing_lock = get_option( $option_name );
-			if ( ! is_array( $existing_lock ) || empty( $existing_lock['expires'] ) || (int) $existing_lock['expires'] <= time() ) {
-				global $wpdb;
-				$wpdb->query(
-					$wpdb->prepare(
-						"DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s",
-						$option_name,
-						maybe_serialize( $existing_lock )
-					)
-				);
-				wp_cache_delete( $option_name, 'options' );
-				if ( ! add_option( $option_name, $lock, '', false ) ) {
-					return false;
-				}
-			} else {
-				return false;
-			}
+		global $wpdb;
+		// A plain insert cannot overwrite a lock created after our cached miss.
+		$suppressed = $wpdb->suppress_errors();
+		try {
+			$inserted = $wpdb->insert(
+				$wpdb->options,
+				array(
+					'option_name'  => $option_name,
+					'option_value' => maybe_serialize( $lock ),
+					'autoload'     => 'no',
+				),
+				array( '%s', '%s', '%s' )
+			);
+		} finally {
+			$wpdb->suppress_errors( $suppressed );
+			$this->clear_process_lock_cache();
+		}
+
+		if ( 1 !== $inserted ) {
+			return false;
 		}
 
 		$this->process_lock_token = $token;
@@ -304,14 +316,51 @@ class Main {
 	 * Unlock the process.
 	 */
 	protected function unlock_process() {
-		$option_name = $this->cron_hook . '_process_lock';
-		$lock        = get_option( $option_name );
-
-		if ( is_array( $lock ) && ! empty( $lock['token'] ) && ! empty( $this->process_lock_token ) && hash_equals( (string) $lock['token'], $this->process_lock_token ) ) {
-			delete_option( $option_name );
+		$token                    = $this->process_lock_token;
+		$this->process_lock_token = '';
+		if ( '' === $token ) {
+			return;
 		}
 
-		$this->process_lock_token = '';
+		$lock = get_option( $this->cron_hook . '_process_lock' );
+		if ( is_array( $lock ) && isset( $lock['token'] ) && $token === $lock['token'] ) {
+			$this->delete_process_lock( $lock );
+		}
+	}
+
+	/**
+	 * Delete only the inspected lease, preserving concurrent replacement locks.
+	 *
+	 * @param mixed $lock Stored lock value.
+	 */
+	private function delete_process_lock( $lock ) {
+		global $wpdb;
+		$wpdb->delete(
+			$wpdb->options,
+			array(
+				'option_name'  => $this->cron_hook . '_process_lock',
+				'option_value' => (string) maybe_serialize( $lock ),
+			),
+			array( '%s', '%s' )
+		);
+		$this->clear_process_lock_cache();
+	}
+
+	/** Refresh cached options after lease writes, including concurrent replacements. */
+	private function clear_process_lock_cache() {
+		wp_cache_delete( $this->cron_hook . '_process_lock', 'options' );
+		wp_cache_delete( 'alloptions', 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
+	}
+
+	/**
+	 * Check the current array lease without coercing malformed option values.
+	 *
+	 * @param mixed $lock Stored lock value.
+	 * @return bool Whether the runner lock is live.
+	 */
+	private function is_valid_process_lock( $lock ) {
+		return is_array( $lock ) && ! empty( $lock['token'] ) && is_string( $lock['token'] ) && isset( $lock['expires'] ) && is_int( $lock['expires'] ) && $lock['expires'] > time();
 	}
 
 	/**
@@ -1380,7 +1429,6 @@ class Main {
 	 * in a background process.
 	 */
 	public function is_process_running() {
-		$lock = get_option( $this->cron_hook . '_process_lock' );
-		return is_array( $lock ) && ! empty( $lock['expires'] ) && (int) $lock['expires'] > time();
+		return $this->is_valid_process_lock( get_option( $this->cron_hook . '_process_lock' ) );
 	}
 }
