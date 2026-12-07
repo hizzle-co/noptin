@@ -33,6 +33,8 @@ abstract class Noptin_Emails_Test_Case extends WP_UnitTestCase {
 
 		// Release any existing lock.
 		Main::release_lock();
+		// Fixtures must also clear locks created by simulated foreign processes.
+		delete_option( Main::LOCK_KEY );
 
 		// Reset noptin options.
 		update_option( 'noptin_options', array() );
@@ -57,7 +59,8 @@ abstract class Noptin_Emails_Test_Case extends WP_UnitTestCase {
 		noptin()->db()->delete_all( 'noptin_tasks' );
 
 		// Release any existing lock.
-		delete_option( Main::release_lock() );
+		Main::release_lock();
+		delete_option( Main::LOCK_KEY );
 
 		wp_set_current_user( $this->original_user );
 		parent::tear_down();

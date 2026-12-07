@@ -41,6 +41,9 @@ class Main {
 	 */
 	private static $next_recipients = array();
 
+	/** @var string Token belonging to the lock acquired by this process. */
+	private static $lock_token = '';
+
 	/**
 	 * Loads the class.
 	 *
@@ -793,15 +796,16 @@ class Main {
 			return false;
 		}
 
-		return add_option(
-			self::LOCK_KEY,
-			array(
-				'token'   => wp_generate_uuid4(),
-				'expires' => time() + self::LOCK_TTL,
-			),
-			'',
-			false
+		$lock = array(
+			'token'   => wp_generate_uuid4(),
+			'expires' => time() + self::LOCK_TTL,
 		);
+		if ( ! add_option( self::LOCK_KEY, $lock, '', false ) ) {
+			return false;
+		}
+
+		self::$lock_token = $lock['token'];
+		return true;
 	}
 
 	/**
@@ -815,23 +819,7 @@ class Main {
 		$lock    = get_option( self::LOCK_KEY, $missing );
 
 		if ( $missing !== $lock && ! self::is_valid_lock( $lock ) ) {
-			global $wpdb;
-
-			// Empty options still prevent add_option(). Only remove the value we
-			// inspected, so another sender's replacement lock cannot be deleted.
-			$wpdb->delete(
-				$wpdb->options,
-				array(
-					'option_name'  => self::LOCK_KEY,
-					'option_value' => (string) maybe_serialize( $lock ),
-				),
-				array( '%s', '%s' )
-			);
-
-			// A lock may have been autoloaded or replaced by another request.
-			wp_cache_delete( self::LOCK_KEY, 'options' );
-			wp_cache_delete( 'alloptions', 'options' );
-			wp_cache_delete( 'notoptions', 'options' );
+			self::delete_lock( $lock );
 		}
 
 		// Cleanup may have raced with a new sender; inspect its replacement too.
@@ -851,6 +839,29 @@ class Main {
 
 		$now = time();
 		return $lock['expires'] > $now && $lock['expires'] <= ( $now + self::LOCK_TTL );
+	}
+
+	/**
+	 * Removes only the inspected lock value and refreshes WordPress option caches.
+	 *
+	 * @param mixed $lock Stored lock value to remove.
+	 */
+	private static function delete_lock( $lock ) {
+		global $wpdb;
+
+		// Another sender may replace an invalid/expired lock before this deletion.
+		$wpdb->delete(
+			$wpdb->options,
+			array(
+				'option_name'  => self::LOCK_KEY,
+				'option_value' => (string) maybe_serialize( $lock ),
+			),
+			array( '%s', '%s' )
+		);
+
+		wp_cache_delete( self::LOCK_KEY, 'options' );
+		wp_cache_delete( 'alloptions', 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
 	}
 
 	/**
@@ -922,9 +933,18 @@ class Main {
 	/**
 	 * Unlock process
 	 *
-	 * Unlock the process so that other instances can spawn.
+	 * Release this process's lock without removing a newer sender's lock.
 	 */
 	public static function release_lock() {
-		delete_option( self::LOCK_KEY );
+		$token = self::$lock_token;
+		self::$lock_token = '';
+		if ( '' === $token ) {
+			return;
+		}
+
+		$lock = get_option( self::LOCK_KEY );
+		if ( is_array( $lock ) && isset( $lock['token'] ) && $token === $lock['token'] ) {
+			self::delete_lock( $lock );
+		}
 	}
 }
