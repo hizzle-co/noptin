@@ -661,12 +661,16 @@ class Email {
 				)
 			);
 
-			noptin_record_subscriber_activity(
+			// Preparation stops never reach the transport's send-attempt logger.
+			Logs\Main::create(
+				'send_skipped',
+				$this->id,
 				Main::$current_email_recipient['email'],
-				sprintf(
-					'Failed sending the campaign "%s". Error: "%s"',
-					$this->name,
-					$result->get_error_message()
+				null,
+				array(
+					'error'      => $result->get_error_message(),
+					'error_code' => $result->get_error_code(),
+					'stage'      => 'preparation',
 				)
 			);
 		}
