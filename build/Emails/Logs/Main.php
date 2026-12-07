@@ -90,7 +90,8 @@ class Main {
 		$log->set( 'campaign_id', (int) $campaign_id );
 		$log->set_metadata( $meta );
 
-		if ( $extra ) {
+		// Preserve zero so failed send attempts retain their explicit transport result.
+		if ( null !== $extra && '' !== $extra ) {
 			$log->set( 'activity_info', $extra );
 		}
 
