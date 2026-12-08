@@ -376,6 +376,99 @@ class Subscriber extends \Hizzle\Store\Record {
 	}
 
 	/**
+	 * Backfills lifecycle logs from legacy activity without running a site-wide migration.
+	 *
+	 * Legacy activity is retained until the activity reader and live writers are switched.
+	 * Subscribers who are subscribed/unsubscribed or have recorded active history receive
+	 * an initial activation at confirmation time, falling back to their creation date.
+	 *
+	 * @return int[]|\WP_Error Lifecycle log IDs, or an error if backfilling failed.
+	 */
+	public function migrate_activity() {
+		if ( ! $this->exists() || ! is_email( $this->get_email() ) ) {
+			return new \WP_Error( 'noptin_invalid_subscriber', 'A saved subscriber with a valid email is required.' );
+		}
+
+		$events       = array();
+		$confirmation = null;
+		foreach ( $this->get_activity() as $entry ) {
+			if ( ! is_array( $entry ) || empty( $entry['time'] ) || ! is_numeric( $entry['time'] ) || (int) $entry['time'] <= 0 ) {
+				continue;
+			}
+
+			$timestamp = (int) $entry['time'];
+			$content   = $entry['content'] ?? '';
+			if ( 'Confirmed email address' === $content ) {
+				$confirmation = null === $confirmation ? $timestamp : min( $confirmation, $timestamp );
+				$events[]     = array( 'subscriber_activated', $timestamp );
+			} elseif ( 'Unsubscribed from the newsletter' === $content ) {
+				$events[] = array( 'subscriber_deactivated', $timestamp );
+			} elseif ( 'Re-subscribed to the newsletter' === $content ) {
+				$events[] = array( 'subscriber_activated', $timestamp );
+			}
+		}
+
+		if ( empty( $events ) && ! in_array( $this->get_status(), array( 'subscribed', 'unsubscribed' ), true ) ) {
+			return array();
+		}
+
+		$created = $this->get_date_created();
+		$initial = $confirmation ?? ( $created instanceof \DateTimeInterface ? $created->getTimestamp() : null );
+		if ( ! $initial ) {
+			return new \WP_Error( 'noptin_missing_subscriber_date', 'The subscriber has no valid activation or creation date.' );
+		}
+		array_unshift( $events, array( 'subscriber_activated', $initial ) );
+
+		$ids = array();
+		foreach ( $events as list( $activity, $timestamp ) ) {
+			$id = $this->migrate_activity_log( $activity, $timestamp );
+			if ( is_wp_error( $id ) ) {
+				return $id;
+			}
+			$ids[] = $id;
+		}
+		return array_values( array_unique( $ids ) );
+	}
+
+	/**
+	 * Reuses a matching lifecycle log or creates it with its original UTC instant.
+	 *
+	 * @param string $activity Lifecycle event name.
+	 * @param int    $timestamp Original Unix timestamp.
+	 * @return int|\WP_Error Existing or created log ID, or a persistence error.
+	 */
+	private function migrate_activity_log( $activity, $timestamp ) {
+		$existing = \Hizzle\Noptin\Emails\Logs\Main::query(
+			array(
+				'email'        => $this->get_email(),
+				'campaign_id'  => 0,
+				'activity'     => $activity,
+				'date_created' => $timestamp,
+				'per_page'     => 1,
+			)
+		);
+		if ( is_wp_error( $existing ) ) {
+			return $existing;
+		}
+		if ( ! empty( $existing ) ) {
+			return reset( $existing )->get_id();
+		}
+
+		// Main::create() uses the current time; set the historical date before insertion.
+		$log = \Hizzle\Noptin\Emails\Logs\Main::get( 0 );
+		$log->set_props(
+			array(
+				'email'        => $this->get_email(),
+				'campaign_id'  => 0,
+				'activity'     => $activity,
+				'date_created' => $timestamp,
+			)
+		);
+		$id = $log->save();
+		return $id ? $id : new \WP_Error( 'noptin_activity_migration_failed', 'The subscriber activity log could not be saved.' );
+	}
+
+	/**
 	 * Records a subscriber's sent email campaign.
 	 */
 	public function record_sent_campaign() {
