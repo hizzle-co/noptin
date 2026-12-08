@@ -1487,30 +1487,14 @@ function noptin_get_subscription_sources() {
 }
 
 /**
- * Records a subscriber's activity.
+ * Deprecated subscriber activity logger. No activity is recorded.
  *
+ * @deprecated 4.5.1
  * @param string $email_address
  * @param string $activity The activity to record.
  */
 function noptin_record_subscriber_activity( $email_address, $activity ) {
-
-	// Get the subscriber.
-	$subscriber = noptin_get_subscriber( $email_address );
-
-	if ( ! $subscriber->exists() && ( ! is_string( $email_address ) || ! is_email( $email_address ) ) ) {
-		return;
-	}
-
-	if ( $subscriber->exists() ) {
-		$email_address = $subscriber->get_email();
-	}
-
-	do_action( 'noptin_record_subscriber_activity', $email_address, $activity, $subscriber );
-
-	if ( $subscriber->exists() ) {
-		$subscriber->record_activity( $activity );
-		$subscriber->save();
-	}
+	_deprecated_function( __FUNCTION__, '4.5.1' );
 }
 
 /**
