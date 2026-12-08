@@ -1489,12 +1489,12 @@ function noptin_get_subscription_sources() {
 /**
  * Deprecated subscriber activity logger. No activity is recorded.
  *
- * @deprecated 4.5.1
+ * @deprecated 4.6.0
  * @param string $email_address
  * @param string $activity The activity to record.
  */
 function noptin_record_subscriber_activity( $email_address, $activity ) {
-	_deprecated_function( __FUNCTION__, '4.5.1' );
+	_deprecated_function( __FUNCTION__, '4.6.0' );
 }
 
 /**

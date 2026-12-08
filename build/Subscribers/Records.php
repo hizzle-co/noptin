@@ -1686,19 +1686,8 @@ class Records extends \Hizzle\Noptin\Objects\People {
 		// Add subscriber activity.
 		$tabs['activity'] = array(
 			'title'        => __( 'Activity', 'newsletter-optin-box' ),
-			'type'         => 'table',
+			'type'         => 'timeline',
 			'emptyMessage' => __( 'No activity has been recorded yet.', 'newsletter-optin-box' ),
-			'headers'      => array(
-				array(
-					'label' => __( 'Date', 'newsletter-optin-box' ),
-					'name'  => 'i18n',
-				),
-				array(
-					'label'      => __( 'Activity', 'newsletter-optin-box' ),
-					'name'       => 'activity',
-					'is_primary' => true,
-				),
-			),
 			'callback'     => __CLASS__ . '::activity_callback',
 		);
 
@@ -1802,49 +1791,13 @@ class Records extends \Hizzle\Noptin\Objects\People {
 	}
 
 	/**
-	 * Retrieves the subscriber's activity.
+	 * Retrieves the latest subscriber log and automation-task timeline entries.
 	 *
 	 * @param array $request
-	 * @return array
+	 * @return array|\WP_Error
 	 */
 	public static function activity_callback( $request ) {
 
-		$subscriber = noptin_get_subscriber( $request['id'] );
-		$activity   = $subscriber->get_activity();
-
-		if ( ! is_array( $activity ) || empty( $activity ) ) {
-			return array();
-		}
-
-		$prepared = array();
-
-		foreach ( $activity as $index => $data ) {
-			$time = $data['time'];
-			$date = new \Hizzle\Store\Date_Time( "@{$time}", new \DateTimeZone( 'UTC' ) );
-			$utc  = $date->utc();
-			$i18n = $date->context( 'view' );
-
-			// Use human readable time if the timestamp is less than 24 hours old.
-			if ( $time > time() - DAY_IN_SECONDS && $time < time() ) {
-				$i18n = sprintf(
-				/* translators: %s: Human-readable time difference. */
-					__( '%s ago', 'newsletter-optin-box' ),
-					human_time_diff( $time )
-				);
-			}
-
-			$prepared[] = array(
-				'id'       => $index + 1,
-				'time'     => $time,
-				'utc'      => $utc,
-				'i18n'     => $i18n,
-				'activity' => wp_kses_post( $data['content'] ),
-			);
-		}
-
-		// Sort by time.
-		usort( $prepared, 'noptin_sort_by_time_key' );
-
-		return array_values( $prepared );
+		return Activity_Timeline::get( noptin_get_subscriber( $request['id'] ) );
 	}
 }

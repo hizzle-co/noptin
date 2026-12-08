@@ -427,6 +427,7 @@ class Subscriber extends \Hizzle\Store\Record {
 			}
 			$ids[] = $id;
 		}
+
 		return array_values( array_unique( $ids ) );
 	}
 
@@ -447,9 +448,11 @@ class Subscriber extends \Hizzle\Store\Record {
 				'per_page'     => 1,
 			)
 		);
+
 		if ( is_wp_error( $existing ) ) {
 			return $existing;
 		}
+
 		if ( ! empty( $existing ) ) {
 			return reset( $existing )->get_id();
 		}
@@ -464,6 +467,7 @@ class Subscriber extends \Hizzle\Store\Record {
 				'date_created' => $timestamp,
 			)
 		);
+
 		$id = $log->save();
 		return $id ? $id : new \WP_Error( 'noptin_activity_migration_failed', 'The subscriber activity log could not be saved.' );
 	}
