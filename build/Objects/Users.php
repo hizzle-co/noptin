@@ -643,26 +643,12 @@ class Users extends People {
 	 */
 	public function get_test_args( $rule ) {
 
-		if ( get_current_user_id() > 0 ) {
-			$user = get_user_by( 'id', get_current_user_id() );
-		} else {
-			$user = current(
-				get_users(
-					array(
-						'number' => 1,
-					)
-				)
-			);
-		}
+		$args = parent::get_test_args( $rule );
+		$user = get_user_by( 'id', $args['subject_id'] );
 
 		if ( empty( $user ) ) {
 			throw new \Exception( 'No user found.' );
 		}
-
-		$args = array(
-			'object_id'  => $user->ID,
-			'subject_id' => $user->ID,
-		);
 
 		if ( 'add_user_role' === $rule->get_trigger_id() ) {
 			$args['extra_args'] = array(
@@ -690,6 +676,17 @@ class Users extends People {
 	 *
 	 */
 	public function get_test_id() {
-		return get_current_user_id();
+		if ( get_current_user_id() ) {
+			return get_current_user_id();
+		}
+
+		return (int) current(
+			get_users(
+				array(
+					'number' => 1,
+					'fields' => 'ID',
+				)
+			)
+		);
 	}
 }

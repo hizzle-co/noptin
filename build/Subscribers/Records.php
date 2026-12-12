@@ -1032,16 +1032,7 @@ class Records extends \Hizzle\Noptin\Objects\People {
 	 */
 	public function get_test_args( $rule ) {
 
-		$subscriber_id = $this->get_test_id();
-
-		if ( empty( $subscriber_id ) ) {
-			throw new \Exception( 'No subscriber found.' );
-		}
-
-		$args = array(
-			'object_id'  => $subscriber_id,
-			'subject_id' => $subscriber_id,
-		);
+		$args = parent::get_test_args( $rule );
 
 		if ( 'noptin_subscribers_import_item' === $rule->get_trigger_id() ) {
 			$args['extra_args'] = array(
@@ -1725,6 +1716,11 @@ class Records extends \Hizzle\Noptin\Objects\People {
 
 		/** @var \Hizzle\Noptin\Emails\Logs\Log[] $logs */
 		foreach ( $logs as $log ) {
+			// The activity timeline shows failed attempts; this tab lists delivered campaigns.
+			if ( 'send' === $log->get( 'activity' ) && '0' === (string) $log->get( 'activity_info' ) ) {
+				continue;
+			}
+
 			$campaign_id = $log->get( 'campaign_id' );
 
 			// Abort if no campaign ID.

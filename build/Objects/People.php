@@ -134,13 +134,110 @@ abstract class People extends Collection {
 			return;
 		}
 
-		$manual = $email->get_manual_recipients_ids();
-
-		if ( ! empty( $manual ) ) {
-			\Hizzle\Noptin\Emails\Main::$current_email_recipient[ $this->type ] = $manual[0];
-		} else {
-			\Hizzle\Noptin\Emails\Main::$current_email_recipient[ $this->type ] = $this->get_test_id();
+		$person = $this->prepare_test_record( $recipient['email'] ?? '', $email->get_manual_recipients_ids() );
+		if ( $person && $person->exists() ) {
+			\Hizzle\Noptin\Emails\Main::$current_email_recipient[ $this->type ] = $person->get( 'id' );
 		}
+	}
+
+	/**
+	 * Resolve a test subject independently of delivery eligibility or subscription status.
+	 *
+	 * Matching addresses always win over selected samples and the legacy sample picker.
+	 * Future automation tests can use this same result without sending or mutating records.
+	 *
+	 * @param string $email Address whose data is requested.
+	 * @param array $preferred_ids Optional sample IDs, in preference order.
+	 * @return array{record: ?Person, is_sample: bool}
+	 */
+	public function resolve_test_record( $email, $preferred_ids = array() ) {
+		if ( is_string( $email ) && is_email( $email ) ) {
+			$person = $this->get_from_email( $email );
+			if ( $person && $person->exists() ) {
+				return array(
+					'record'    => $person,
+					'is_sample' => false,
+				);
+			}
+		}
+
+		// Resolve the legacy arbitrary sample only if no selected sample exists.
+		$preferred_ids[] = null;
+		foreach ( $preferred_ids as $id ) {
+			$id = null === $id ? $this->get_test_id() : $id;
+			if ( empty( $id ) ) {
+				continue;
+			}
+			$person = $this->get( $id );
+			if ( $person && $person->exists() ) {
+				return array(
+					'record'    => $person,
+					'is_sample' => true,
+				);
+			}
+		}
+
+		return array(
+			'record'    => null,
+			'is_sample' => true,
+		);
+	}
+
+	/**
+	 * Prepare shared preview/test data and record any sample substitution for the UI.
+	 *
+	 * @param string $email Requested address.
+	 * @param array $preferred_ids Optional sample IDs.
+	 * @return ?Person Resolved record, or null when the collection has no sample.
+	 */
+	public function prepare_test_record( $email, $preferred_ids = array() ) {
+		$recipient =& \Hizzle\Noptin\Emails\Main::$current_email_recipient;
+		if ( ! empty( $recipient[ $this->type ] ) ) {
+			array_unshift( $preferred_ids, $recipient[ $this->type ] );
+		}
+		$result = $this->resolve_test_record( $email, $preferred_ids );
+		$person = $result['record'];
+		unset( $recipient['test_data_notices'][ $this->type ] );
+		if ( $result['is_sample'] ) {
+			$recipient['test_data_notices'][ $this->type ] = $person
+				? sprintf(
+					'No matching record was found in %1$s. Using sample data from %2$s (ID %3$s). Personalized links refer to this sample record.',
+					$this->label,
+					$person->get_email(),
+					$person->get( 'id' )
+				)
+				: sprintf(
+					'No matching or sample record is available in %s. Its merge tags will use their fallback values.',
+					$this->label
+				);
+		}
+		return $person;
+	}
+
+	/**
+	 * Build person-trigger test inputs using the same resolver as email previews.
+	 *
+	 * @param \Hizzle\Noptin\Automation_Rules\Automation_Rule $rule Rule being previewed.
+	 * @return array
+	 * @throws \Exception When no real or sample person is available.
+	 */
+	public function get_test_args( $rule ) {
+		$recipient = \Hizzle\Noptin\Emails\Main::$current_email_recipient;
+		$email     = 'preview' === ( $recipient['mode'] ?? '' )
+			? ( $recipient['email'] ?? '' )
+			: wp_get_current_user()->user_email;
+
+		$person    = $this->prepare_test_record( $email );
+		if ( ! $person ) {
+			throw new \Exception( 'No test ' . esc_html( $this->singular_label ) . ' found.' );
+		}
+
+		\Hizzle\Noptin\Emails\Main::$current_email_recipient[ $this->type ] = $person->get( 'id' );
+
+		return array(
+			'object_id'  => $person->get( 'id' ),
+			'subject_id' => $person->get( 'id' ),
+		);
 	}
 
 	/**
