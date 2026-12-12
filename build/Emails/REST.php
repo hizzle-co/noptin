@@ -972,11 +972,9 @@ class REST extends \WP_REST_Posts_Controller {
 			return new \WP_Error( 'noptin_rest_email_invalid', 'You need to provide a subject for your email.', array( 'status' => 404 ) );
 		}
 
-		$user = array(
-			'sid'   => get_current_noptin_subscriber_id(),
-			'uid'   => get_current_user_id(),
-			'email' => $GLOBALS['current_noptin_email'],
-		);
+		// Preview preparation owns record selection; delivery stays at this address
+		// even when a missing contact requires clearly identified sample data.
+		$user = array( 'email' => $GLOBALS['current_noptin_email'] );
 
 		// Prepare test content if needed.
 		$prepare_preview = $email->prepare_preview( 'preview', $user );
@@ -984,6 +982,15 @@ class REST extends \WP_REST_Posts_Controller {
 		if ( is_wp_error( $prepare_preview ) ) {
 			return $prepare_preview;
 		}
+		$user = Main::$current_email_recipient;
+
+		$notices = array_values( $user['test_data_notices'] ?? array() );
+
+		if ( noptin_is_email_unsubscribed( $request->get_param( 'email' ) ) ) {
+			$notices[] = 'This address is unsubscribed and will be skipped by regular marketing campaigns.';
+		}
+
+		unset( $user['test_data_notices'] );
 
 		// Generate the preview.
 		$preview = noptin_generate_email_content( $email, $user, false );
@@ -1028,6 +1035,7 @@ class REST extends \WP_REST_Posts_Controller {
 			array(
 				'success' => true,
 				'message' => __( 'Your test email has been sent', 'newsletter-optin-box' ),
+				'notices' => $notices,
 			)
 		);
 	}

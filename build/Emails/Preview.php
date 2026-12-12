@@ -179,8 +179,9 @@ class Preview {
 			}
 			// Detect rendered lists, including those supplied by templates or nested tags.
 			// Posts merge tags use the last-send filter without firing collection actions.
-			if ( did_action( 'noptin_collection_list_empty' ) > $empty_before || did_action( 'noptin_collection_list_not_empty' ) > $not_empty_before || did_filter( 'noptin_get_last_send_date' ) > $last_send_before ) {
-				$preview = self::add_preview_controls( $preview );
+			$has_dynamic_content = did_action( 'noptin_collection_list_empty' ) > $empty_before || did_action( 'noptin_collection_list_not_empty' ) > $not_empty_before || did_filter( 'noptin_get_last_send_date' ) > $last_send_before;
+			if ( $has_dynamic_content || ! empty( Main::$current_email_recipient['test_data_notices'] ) ) {
+				$preview = self::add_preview_controls( $preview, $has_dynamic_content );
 			}
 		} elseif ( 'plain_text' === self::$campaign->get_email_type() ) {
 			$preview = '<pre style="white-space:pre-wrap">' . esc_html( $preview ) . '</pre>';
@@ -214,9 +215,10 @@ class Preview {
 	 * Add read-only mode controls to the admin preview, never to recipient emails.
 	 *
 	 * @param string $preview Rendered email HTML.
+	 * @param bool $show_content_modes Whether dynamic date-filter controls are relevant.
 	 * @return string
 	 */
-	private static function add_preview_controls( $preview ) {
+	private static function add_preview_controls( $preview, $show_content_modes = true ) {
 		$message = self::$simulation
 			? 'Uses the saved sending date filters as of now. Content may change before the scheduled send.'
 			: 'Sample content ignores the last-send date. Other content filters still apply.';
@@ -243,7 +245,13 @@ class Preview {
 		$notice  = '<style>.noptin-email-preview-controls[open]{width:min(440px,calc(100vw - 32px))}.noptin-email-preview-controls[open] .noptin-email-preview-show,.noptin-email-preview-controls:not([open]) .noptin-email-preview-hide{display:none}</style>';
 		$notice .= '<details open class="noptin-email-preview-controls" aria-label="Email preview mode" style="position:fixed;z-index:2147483647;bottom:16px;right:16px;max-width:calc(100vw - 32px);max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;margin:0;padding:16px;border:1px solid #c3c4c7;border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,.16);background:#fff;color:#1e1e1e;font:14px/1.4 sans-serif;text-align:left">';
 		$notice .= '<summary style="cursor:pointer;font-weight:600"><span class="noptin-email-preview-hide">Hide preview controls</span><span class="noptin-email-preview-show">Show preview controls</span></summary>';
-		$notice .= '<nav style="margin-top:16px" aria-label="Preview content">' . $links . '</nav><p style="margin:0">' . esc_html( $message ) . '</p></details>';
+		if ( $show_content_modes ) {
+			$notice .= '<nav style="margin-top:16px" aria-label="Preview content">' . $links . '</nav><p style="margin:0">' . esc_html( $message ) . '</p>';
+		}
+		foreach ( Main::$current_email_recipient['test_data_notices'] ?? array() as $data_notice ) {
+			$notice .= '<p style="margin:16px 0 0">' . esc_html( $data_notice ) . '</p>';
+		}
+		$notice .= '</details>';
 
 		if ( preg_match( '/<body\b[^>]*>/i', $preview, $matches, PREG_OFFSET_CAPTURE ) ) {
 			$offset = $matches[0][1] + strlen( $matches[0][0] );

@@ -1325,6 +1325,18 @@ class Email {
 	 */
 	public function prepare_preview( $mode, $recipient ) {
 
+		if ( 'preview' === $mode ) {
+			// Start a fresh test context; never carry sample notices or visitor IDs
+			// from a prior preview into a different test destination.
+			unset( $recipient['test_data_notices'], $recipient['sid'], $recipient['uid'] );
+			foreach ( \Hizzle\Noptin\Objects\Store::filtered( array( 'object_type' => 'person' ) ) as $collection ) {
+				unset( $recipient[ $collection->type ] );
+			}
+
+			$GLOBALS['noptin_current_objects'] = array();
+			noptin()->emails->tags->smart_tags = null;
+		}
+
 		$recipient['cid']  = $this->id;
 		$recipient['mode'] = $mode;
 
