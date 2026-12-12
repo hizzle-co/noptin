@@ -601,6 +601,15 @@ class Trigger extends \Hizzle\Noptin\Automation_Rules\Triggers\Trigger {
 		}
 
 		$args = $collection->get_test_args( $rule );
+		if ( ! ( $collection instanceof People ) && ! empty( $args['object_id'] ) ) {
+			// Event fixtures (orders, posts, etc.) are sample data even when delivery
+			// uses a real address. Do not present a sampled event as that person's event.
+			\Hizzle\Noptin\Emails\Main::$current_email_recipient['test_data_notices'][ $collection->type ] = sprintf(
+				'Using sample event data from %1$s (ID %2$s). Event-related merge tags refer to this sample record.',
+				$collection->label,
+				$args['object_id']
+			);
+		}
 		$args = apply_filters( 'noptin_' . $collection->type . '_test_args', $args, $rule, $this->trigger_id );
 
 		if ( empty( $args ) ) {
