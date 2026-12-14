@@ -4,7 +4,7 @@ namespace Hizzle\Noptin\Subscribers;
 
 defined( 'ABSPATH' ) || exit;
 
-/** Builds a recent subscriber timeline from existing logs and automation tasks. */
+/** Builds a recent subscriber timeline from existing logs, automation, and sequence tasks. */
 class Activity_Timeline {
 
 	/** Maximum entries returned by the initial, array-based record tab endpoint. */
@@ -33,28 +33,23 @@ class Activity_Timeline {
 		if ( is_wp_error( $logs ) ) {
 			return $logs;
 		}
-		$tasks = array();
+		$tasks     = array();
+		$summaries = array();
 		// Subscriber access must not bypass the existing task-log read capability.
 		$collection = \Hizzle\Noptin\Tasks\Main::get( 0 )->get_collection();
 		if ( current_user_can( $collection->capabilities['read'] ?? $collection->capabillity ) ) {
-			$tasks = \Hizzle\Noptin\Tasks\Main::query(
-				array(
-					'subject'  => $subscriber->get_email(),
-					'hook'     => \Hizzle\Noptin\Tasks\Run_History::HOOK,
-					'per_page' => self::LIMIT,
-					'orderby'  => array(
-						'date_modified' => 'DESC',
-						'id'            => 'DESC',
-					),
-				)
-			);
+			$tasks     = self::get_sequence_tasks( $subscriber->get_email(), $collection );
+			$summaries = Activity_Task_Summaries::get( $subscriber->get_email(), self::LIMIT );
 		}
 
 		if ( is_wp_error( $tasks ) ) {
 			return $tasks;
 		}
+		if ( is_wp_error( $summaries ) ) {
+			return $summaries;
+		}
 
-		$roots = self::get_roots( $tasks );
+		$roots = self::get_roots( array_column( $summaries, 'task' ) );
 		if ( is_wp_error( $roots ) ) {
 			return $roots;
 		}
@@ -66,7 +61,10 @@ class Activity_Timeline {
 		}
 
 		foreach ( $tasks as $task ) {
-			$entries[] = self::task_entry( $task, $roots );
+			$entries = array_merge( $entries, self::task_entries( $task, $roots ) );
+		}
+		foreach ( $summaries as $summary ) {
+			$entries = array_merge( $entries, self::task_entries( $summary['task'], $roots, $summary ) );
 		}
 		$entries = array_filter( $entries );
 		usort( $entries, array( __CLASS__, 'compare_entries' ) );
@@ -79,6 +77,38 @@ class Activity_Timeline {
 	}
 
 	/**
+	 * Select standalone sequence tasks by their newest displayed event.
+	 *
+	 * @param string $email Subscriber email.
+	 * @param \Hizzle\Store\Collection $collection Registered tasks collection.
+	 * @return array|\WP_Error Bounded task records or a database error.
+	 */
+	private static function get_sequence_tasks( $email, $collection ) {
+		global $wpdb;
+
+		// An old task with a future schedule must not disappear behind recently edited tasks.
+		// This mirrors task_entries(), including the special handling of running/manual tasks.
+		$table = $collection->get_db_table_name();
+		$ids   = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT id FROM `$table` WHERE subject = %s AND hook = %s
+				ORDER BY CASE
+					WHEN status = 'running' THEN date_created
+					WHEN status = 'manual' OR date_scheduled IS NULL OR date_scheduled <= date_created THEN date_modified
+					ELSE GREATEST(date_created, date_scheduled)
+				END DESC, id DESC LIMIT %d",
+				$email,
+				'noptin_send_sequence_email',
+				self::LIMIT
+			)
+		);
+		if ( $wpdb->last_error ) {
+			return new \WP_Error( 'subscriber_timeline_query_failed', __( 'Could not load subscriber tasks.', 'newsletter-optin-box' ) );
+		}
+		return $ids ? \Hizzle\Noptin\Tasks\Main::query( array( 'id' => array_map( 'intval', $ids ), 'per_page' => count( $ids ) ) ) : array();
+	}
+
+	/**
 	 * Resolve root workflow IDs in one batch, including roots outside this subscriber scope.
 	 *
 	 * @param \Hizzle\Noptin\Tasks\Task[] $tasks Subscriber tasks.
@@ -88,6 +118,9 @@ class Activity_Timeline {
 		$roots   = array();
 		$parents = array();
 		foreach ( $tasks as $task ) {
+			if ( \Hizzle\Noptin\Tasks\Run_History::HOOK !== $task->get_hook() ) {
+				continue;
+			}
 			if ( $task->get_parent_id() ) {
 				$parents[] = $task->get_parent_id();
 			} else {
@@ -170,13 +203,15 @@ class Activity_Timeline {
 	}
 
 	/**
-	 * Show one current task state, with recorded execution logs and a root-run link.
+	 * Format bounded run summaries or standalone sequence delivery tasks.
 	 *
-	 * @param \Hizzle\Noptin\Tasks\Task $task Subscriber automation task.
+	 * @param \Hizzle\Noptin\Tasks\Task $task Subscriber automation or sequence task.
 	 * @param array $roots Root task IDs mapped to workflow IDs.
-	 * @return array|null Timeline entry, or null for an invalid date.
+	 * @param array|null $summary Optional grouped automation run or iteration summary.
+	 * @return array Timeline entries with the recorded logs and current task status.
 	 */
-	private static function task_entry( $task, $roots ) {
+	private static function task_entries( $task, $roots, $summary = null ) {
+		$status = $summary['status'] ?? $task->get_status();
 		$labels = array(
 			'pending'  => array( __( 'Automation scheduled', 'newsletter-optin-box' ), 'clock', 'neutral' ),
 			'manual'   => array( __( 'Automation waiting', 'newsletter-optin-box' ), 'clock', 'warning' ),
@@ -185,19 +220,43 @@ class Activity_Timeline {
 			'failed'   => array( __( 'Automation failed', 'newsletter-optin-box' ), 'warning', 'error' ),
 			'canceled' => array( __( 'Automation canceled', 'newsletter-optin-box' ), 'dismiss', 'neutral' ),
 		);
-		$label  = $labels[ $task->get_status() ] ?? array( __( 'Automation updated', 'newsletter-optin-box' ), 'update', 'neutral' );
-		$entry  = self::entry( 'task:' . $task->get_id(), $task->get_id(), $task->get_date_modified(), $label );
-		if ( ! $entry ) {
-			return null;
+		$label       = $labels[ $status ] ?? array( __( 'Automation updated', 'newsletter-optin-box' ), 'update', 'neutral' );
+		$is_sequence = 'noptin_send_sequence_email' === $task->get_hook();
+		if ( $is_sequence ) {
+			$sequence_labels = array(
+				'pending'  => __( 'Sequence email scheduled', 'newsletter-optin-box' ),
+				'manual'   => __( 'Sequence email waiting', 'newsletter-optin-box' ),
+				'running'  => __( 'Sequence email running', 'newsletter-optin-box' ),
+				'complete' => __( 'Sequence email completed', 'newsletter-optin-box' ),
+				'failed'   => __( 'Sequence email failed', 'newsletter-optin-box' ),
+				'canceled' => __( 'Sequence email canceled', 'newsletter-optin-box' ),
+			);
+			$label[0] = $sequence_labels[ $task->get_status() ] ?? __( 'Sequence email updated', 'newsletter-optin-box' );
+		} elseif ( 'complete' === $status && 'complete' === $task->get_status() ) {
+			// These recorded action IDs remain meaningful even when the add-on is inactive.
+			$sequence_actions = array(
+				'add_to_sequence'           => __( 'Joined sequence', 'newsletter-optin-box' ),
+				'remove_from_sequence'      => __( 'Left sequence', 'newsletter-optin-box' ),
+				'remove_from_all_sequences' => __( 'Left all sequences', 'newsletter-optin-box' ),
+			);
+			$label[0] = $sequence_actions[ $task->get_meta( 'action_id' ) ] ?? $label[0];
 		}
 		$description = array();
 		// Resolve the recorded action, never the workflow's currently edited action.
-		$action = \Hizzle\Noptin\Automation_Rules\Actions\Main::get( $task->get_meta( 'action_id' ) );
+		$action = $is_sequence ? null : \Hizzle\Noptin\Automation_Rules\Actions\Main::get( $task->get_meta( 'action_id' ) );
 		if ( $action ) {
 			$description[] = esc_html( $action->get_name() );
 		}
 		$root_id = $task->get_parent_id() ?: $task->get_id();
-		$rule_id = $roots[ $root_id ] ?? 0;
+		$rule_id = $is_sequence ? 0 : ( $roots[ $root_id ] ?? 0 );
+		if ( $is_sequence ) {
+			foreach ( array_unique( array_filter( array( $task->get_primary_id(), $task->get_secondary_id() ) ) ) as $campaign_id ) {
+				$title = get_the_title( $campaign_id );
+				if ( $title ) {
+					$description[] = esc_html( $title );
+				}
+			}
+		}
 		if ( $rule_id && current_user_can( get_noptin_collection_capability( 'automation_rules' ) ) ) {
 			$url           = add_query_arg(
 				array(
@@ -209,7 +268,7 @@ class Activity_Timeline {
 			$description[] = '<a href="' . esc_url( $url ) . '">' . esc_html__( 'View run', 'newsletter-optin-box' ) . '</a>';
 		}
 		$scheduled = $task->get_date_scheduled();
-		if ( 'pending' === $task->get_status() && $scheduled instanceof \DateTimeInterface ) {
+		if ( 'pending' === $status && $scheduled instanceof \DateTimeInterface ) {
 			$description[] = esc_html(
 				sprintf(
 				/* translators: %s: scheduled date and time in the site timezone. */
@@ -218,19 +277,47 @@ class Activity_Timeline {
 				)
 			);
 		}
-		if ( $description ) {
-			$entry['description'] = array( 'rendered' => implode( ' · ', $description ) );
-		}
 		$messages = array();
-		foreach ( $task->get_logs() as $log ) {
+		foreach ( $summary ? array() : $task->get_logs() as $log ) {
 			if ( is_array( $log ) && isset( $log['message'] ) && is_scalar( $log['message'] ) ) {
 				$messages[] = (string) $log['message'];
 			}
 		}
-		if ( $messages ) {
-			$entry['details'] = array( 'rendered' => '<pre>' . esc_html( implode( "\n", $messages ) ) . '</pre>' );
+		$created = $task->get_date_created();
+		$dates   = array( '' => array( $task->get_date_modified(), $label ) );
+		$prefix  = 'task:' . $task->get_id();
+		if ( $summary ) {
+			$prefix  = 'run:' . $summary['key'];
+			$created = new \DateTimeImmutable( $summary['created'], new \DateTimeZone( 'UTC' ) );
+			$latest  = new \DateTimeImmutable( $summary['date'], new \DateTimeZone( 'UTC' ) );
+			$dates   = $summary['single'] ? array( '' => array( $latest, $label ) ) : array(
+				':created' => array( $created, array( __( 'Automation created', 'newsletter-optin-box' ), 'clock', 'neutral' ) ),
+				':latest'  => array( $latest, $label ),
+			);
+		} elseif ( 'running' === $task->get_status() ) {
+			$dates = array( ':created' => array( $created, $label ) );
+		} elseif ( 'manual' !== $task->get_status() && $created instanceof \DateTimeInterface && $scheduled instanceof \DateTimeInterface && $scheduled->getTimestamp() > $created->getTimestamp() ) {
+			// Compare with creation, not now: a completed delay still has two historical dates.
+			$dates = array(
+				':created'   => array( $created, array( $is_sequence ? __( 'Sequence email queued', 'newsletter-optin-box' ) : __( 'Automation created', 'newsletter-optin-box' ), 'clock', 'neutral' ) ),
+				':scheduled' => array( $scheduled, $label ),
+			);
 		}
-		return $entry;
+		$entries = array();
+		foreach ( $dates as $suffix => $event ) {
+			$entry = self::entry( $prefix . $suffix, $task->get_id(), $event[0], $event[1] );
+			if ( ! $entry ) {
+				continue;
+			}
+			if ( $description ) {
+				$entry['description'] = array( 'rendered' => implode( ' · ', $description ) );
+			}
+			if ( $messages ) {
+				$entry['details'] = array( 'rendered' => '<pre>' . esc_html( implode( "\n", $messages ) ) . '</pre>' );
+			}
+			$entries[] = $entry;
+		}
+		return $entries;
 	}
 
 	/**

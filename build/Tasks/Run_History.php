@@ -94,9 +94,18 @@ class Run_History {
 			)
 		);
 
-		$priority = array_intersect( array( 'running', 'pending', 'manual', 'failed', 'canceled', 'complete' ), $states );
-		$priority = reset( $priority );
+		return self::status_from_states( $states, $root->get_status() );
+	}
 
-		return $priority ? $priority : $root->get_status();
+	/**
+	 * Keep whole-run and subscriber-iteration summaries consistent about outstanding work.
+	 *
+	 * @param array $states Task states after resolving successful retry chains.
+	 * @param string $fallback State used when no recognized task remains.
+	 * @return string Aggregate status.
+	 */
+	public static function status_from_states( $states, $fallback = 'complete' ) {
+		$priority = array_intersect( array( 'running', 'pending', 'manual', 'failed', 'canceled', 'complete' ), $states );
+		return $priority ? reset( $priority ) : $fallback;
 	}
 }

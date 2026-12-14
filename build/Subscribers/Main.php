@@ -494,6 +494,7 @@ class Main {
         			MAX(date_created) as last_date
 				FROM {$wpdb->prefix}noptin_email_logs
     			WHERE email = %s AND activity IN ('send', 'open', 'click')
+				AND (activity <> 'send' OR activity_info IS NULL OR activity_info <> '0')
     			GROUP BY activity
 				",
 				$subscriber->get_email()

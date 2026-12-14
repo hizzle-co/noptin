@@ -117,8 +117,9 @@ class Main {
 	 * @param int $campaign_id
 	 * @param string $email_address
 	 * @param int|string $since
+	 * @param bool $fresh Whether to bypass the request-level cache.
 	 */
-	public static function did_activity( $activity, $campaign_id = 'any', $email_address = 'any', $since = 'any' ) {
+	public static function did_activity( $activity, $campaign_id = 'any', $email_address = 'any', $since = 'any', $fresh = false ) {
 
 		if ( 'any' === $since ) {
 			$since = null;
@@ -126,24 +127,25 @@ class Main {
 
 		// Check cache.
 		$cache_key = $activity . '-' . ( $campaign_id ? $campaign_id : 'any' ) . '-' . ( $email_address ? $email_address : 'any' ) . '-' . ( $since ? $since : 'any' );
-		if ( isset( self::$activity_checks_cache[ $cache_key ] ) ) {
+		if ( ! $fresh && isset( self::$activity_checks_cache[ $cache_key ] ) ) {
 			return self::$activity_checks_cache[ $cache_key ];
 		}
 
-		$was_send = self::query(
-			array_filter(
-				array(
-					'email'              => $email_address,
-					'campaign_id'        => $campaign_id,
-					'activity'           => $activity,
-					'number'             => 1,
-					'date_created_after' => $since,
-				)
-			),
-			'count'
+		$args  = array_filter(
+			array(
+				'email'              => $email_address,
+				'campaign_id'        => $campaign_id,
+				'activity'           => $activity,
+				'number'             => 1,
+				'date_created_after' => $since,
+			)
 		);
 
-		self::$activity_checks_cache[ $cache_key ] = ! empty( $was_send );
+		if ( 'send' === $activity ) {
+			$args['activity_info_not'] = '0';
+		}
+		$total = self::query( $args, 'count' );
+		self::$activity_checks_cache[ $cache_key ] = ! empty( $total );
 		return self::$activity_checks_cache[ $cache_key ];
 	}
 

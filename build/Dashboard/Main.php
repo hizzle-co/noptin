@@ -105,10 +105,6 @@ class Main {
 			'home_url'            => home_url(),
 			'links'               => array(
 				array(
-					'text' => __( 'Report a bug or request a feature', 'newsletter-optin-box' ),
-					'href' => 'https://github.com/hizzle-co/noptin/issues/new/choose',
-				),
-				array(
 					'text' => __( 'Prevent spam sign-ups.', 'newsletter-optin-box' ),
 					'href' => noptin_get_guide_url( 'Dashboard', '/subscription-forms/preventing-spam-sign-ups/' ),
 				),
@@ -124,8 +120,16 @@ class Main {
 					'text' => __( 'How to fix emails not sending.', 'newsletter-optin-box' ),
 					'href' => noptin_get_guide_url( 'Dashboard', '/guide/sending-emails/how-to-fix-emails-not-sending/' ),
 				),
+				array(
+					'text' => __( 'Report a bug or request a feature', 'newsletter-optin-box' ),
+					'href' => 'https://github.com/hizzle-co/noptin/issues/new/choose',
+				),
 			),
 		);
+
+		$activity = isset( $_GET['noptin_activity'] ) && is_string( $_GET['noptin_activity'] )
+			? sanitize_key( wp_unslash( $_GET['noptin_activity'] ) )
+			: '';
 
 		// If we have a campaign, add it to the data.
 		if ( isset( $_GET['noptin_campaign'] ) && current_user_can( 'edit_post', $_GET['noptin_campaign'] ) ) {
@@ -158,9 +162,8 @@ class Main {
 				$query['campaign_id'] = array_merge( array( $query['campaign_id'] ), $data['campaign']['children_ids'] );
 			}
 
-			if ( isset( $_GET['noptin_activity'] ) ) {
-				$query['activity']            = sanitize_key( urldecode( $_GET['noptin_activity'] ) );
-				$data['campaign']['activity'] = $query['activity'];
+			if ( $activity ) {
+				$query['activity'] = $activity;
 			}
 
 			$date_last      = \Hizzle\Noptin\Emails\Logs\Main::query( $query );
@@ -210,6 +213,11 @@ class Main {
 					'groupBy' => $group_by,
 				);
 			}
+		}
+
+		// An activity filter can apply across all campaigns, not only a selected campaign.
+		if ( $activity ) {
+			$data['campaign']['activity'] = $activity;
 		}
 
 		// Localize the script.

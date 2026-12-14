@@ -3,6 +3,68 @@ require_once dirname( __DIR__ ) . '/includes/class-regression-test-case.php';
 
 /** Send attempts remain available while dashboard aggregates count only successes. */
 class Test_Successful_Send_Reports extends Noptin_Regression_Test_Case {
+	/** Failed and unknown outcomes are not proof of delivery and must not block retries. */
+	public function test_delivery_checks_exclude_failed_and_unknown_outcomes() {
+		$campaign_id = self::factory()->post->create( array( 'post_type' => 'noptin-campaign', 'post_status' => 'draft' ) );
+		$logs = '\\Hizzle\\Noptin\\Emails\\Logs\\Main';
+		$campaign = new \Hizzle\Noptin\Emails\Email( $campaign_id );
+		$logs::create( 'send', $campaign_id, 'failed@example.test', 0 );
+		$this->assertFalse( noptin_email_campaign_sent_to( $campaign_id, 'failed@example.test' ) );
+		$this->assertTrue( $campaign->can_send_to( 'failed@example.test' ) );
+		$logs::create( 'send', $campaign_id, 'failed@example.test', 1 );
+		$this->assertTrue( noptin_email_campaign_sent_to( $campaign_id, 'failed@example.test' ) );
+		$this->assertFalse( $campaign->can_send_to( 'failed@example.test' ) );
+		$logs::create( 'send', $campaign_id, 'legacy@example.test' );
+		$this->assertFalse( noptin_email_campaign_sent_to( $campaign_id, 'legacy@example.test' ) );
+		$logs::create( 'send', $campaign_id, 'legacy@example.test', 0 );
+		$this->assertFalse( noptin_email_campaign_sent_to( $campaign_id, 'legacy@example.test' ) );
+		$this->assertFalse( $logs::did_activity( 'open', $campaign_id, 'legacy@example.test' ) );
+	}
+
+	/** Fresh checks see concurrent records without allowing a failed attempt to satisfy delivery. */
+	public function test_fresh_delivery_check_bypasses_cached_result() {
+		$logs = '\\Hizzle\\Noptin\\Emails\\Logs\\Main';
+		$this->assertFalse( $logs::did_activity( 'send', 123, 'fresh@example.test' ) );
+		$log = $logs::get( 0 );
+		$log->set_props( array( 'activity' => 'send', 'campaign_id' => 123, 'email' => 'fresh@example.test', 'activity_info' => '0' ) );
+		$log->save();
+		$this->assertFalse( $logs::did_activity( 'send', 123, 'fresh@example.test', 'any', true ) );
+		$log->set( 'activity_info', '1' );
+		$log->save();
+		$this->assertFalse( $logs::did_activity( 'send', 123, 'fresh@example.test' ) );
+		$this->assertTrue( $logs::did_activity( 'send', 123, 'fresh@example.test', 'any', true ) );
+	}
+
+	/** Failed and unknown outcomes must not consume delivery quotas or determine release time. */
+	public function test_rolling_delivery_limit_excludes_explicit_failures() {
+		$logs = '\\Hizzle\\Noptin\\Emails\\Logs\\Main';
+		$now = time();
+		foreach ( array( array( '0', $now - 900 ), array( null, $now - 600 ), array( '1', $now - 300 ) ) as $event ) {
+			$log = $logs::get( 0 );
+			$log->set_props( array( 'activity' => 'send', 'campaign_id' => 123, 'email' => 'quota@example.test', 'activity_info' => $event[0], 'date_created' => $event[1] ) );
+			$log->save();
+		}
+		$this->assertSame( 1, noptin_emails_sent_this_period() );
+		$this->assertSame( $now - 300 + noptin_get_email_sending_rolling_period(), noptin_get_next_email_send_time() );
+	}
+
+	/** Failed attempts remain in activity but do not become delivered campaigns or engagement sends. */
+	public function test_subscriber_delivery_views_exclude_failed_attempts() {
+		$logs = '\\Hizzle\\Noptin\\Emails\\Logs\\Main';
+		$campaign_id = self::factory()->post->create( array( 'post_type' => 'noptin-campaign', 'post_status' => 'draft' ) );
+		$id = add_noptin_subscriber( array( 'email' => 'metrics@example.test', 'status' => 'subscribed' ) );
+		$logs::create( 'send', $campaign_id, 'metrics@example.test', 0 );
+		$this->assertSame( array(), \Hizzle\Noptin\Subscribers\Records::emails_callback( array( 'id' => $id ) ) );
+		\Hizzle\Noptin\Subscribers\Main::recalculate_subscriber_engagement_rate( $id );
+		$this->assertSame( 0, (int) noptin_get_subscriber( $id )->get( 'total_emails_sent' ) );
+		$logs::create( 'send', $campaign_id, 'metrics@example.test', 1 );
+		\Hizzle\Noptin\Subscribers\Main::recalculate_subscriber_engagement_rate( $id );
+		$this->assertSame( 1, (int) noptin_get_subscriber( $id )->get( 'total_emails_sent' ) );
+		$rows = \Hizzle\Noptin\Subscribers\Records::emails_callback( array( 'id' => $id ) );
+		$this->assertCount( 1, $rows );
+		$this->assertCount( 1, $rows[0]['time'] );
+	}
+
 	/** Check persisted outcomes and REST aggregation without sending external email. */
 	public function test_attempts_and_successful_report_totals() {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );

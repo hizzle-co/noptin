@@ -889,6 +889,7 @@ function noptin_get_email_sending_rolling_period() {
 function noptin_emails_sent_this_period() {
 	$args = array(
 		'activity'           => 'send',
+		'activity_info_not'  => '0',
 		'date_created_after' => noptin_get_query_date( time() - noptin_get_email_sending_rolling_period() ),
 	);
 
@@ -906,6 +907,7 @@ function noptin_get_next_email_send_time() {
 
 	$args = array(
 		'activity'           => 'send',
+		'activity_info_not'  => '0',
 		'date_created_after' => noptin_get_query_date( time() - noptin_get_email_sending_rolling_period() ),
 		'orderby'            => 'date_created',
 		'order'              => 'ASC',
@@ -915,7 +917,7 @@ function noptin_get_next_email_send_time() {
 	/** @var \Hizzle\Noptin\Emails\Logs\Log[] $oldest_log */
 	$oldest_log = Hizzle\Noptin\Emails\Logs\Main::query( $args );
 
-	if ( empty( $oldest_log ) ) {
+	if ( is_wp_error( $oldest_log ) || empty( $oldest_log ) ) {
 		return false;
 	}
 

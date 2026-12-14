@@ -929,11 +929,20 @@ class Main {
 						),
 
 						'from_email'                   => array(
-							'el'      => 'input',
-							'section' => 'emails',
-							'type'    => 'email',
-							'label'   => __( '"From" Email', 'newsletter-optin-box' ),
-							'tooltip' => __( 'How the sender email appears in outgoing emails. Leave this field blank if you are not able to send any emails.', 'newsletter-optin-box' ),
+							'el'          => 'input',
+							'section'     => 'emails',
+							'type'        => 'email',
+							'label'       => __( '"From" Email', 'newsletter-optin-box' ),
+							'description' => sprintf(
+								'%s <a href="%s" target="_blank" rel="noopener noreferrer">%s</a>',
+								sprintf(
+									'Use an email address on your own domain, such as newsletter@%s, to help improve deliverability. Avoid personal addresses such as @gmail.com or @yahoo.com, and authenticate your domain with your sending service.',
+									wp_parse_url( home_url(), PHP_URL_HOST )
+								),
+								esc_url( noptin_get_upsell_url( 'https://noptin.com/email-deliverability/', 'email-deliverability', 'Documentation' ) ),
+								__( 'Learn about email deliverability', 'newsletter-optin-box' )
+							),
+							'tooltip'     => __( 'How the sender email appears in outgoing emails. Leave this field blank if you are not able to send any emails.', 'newsletter-optin-box' ),
 						),
 
 						'from_name'                    => array(
