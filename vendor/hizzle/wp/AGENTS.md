@@ -1,4 +1,9 @@
 - Keep these instructions current
+- Place record actions immediately after the tabs in the same wrapping row, outside the tab NavigableMenu so arrow-key navigation cannot select a destructive action. Keep actions available for records without additional tabs.
+- Prefer existing WordPress layout/typography primitives and shared Hizzle components over custom markup and CSS when they provide the needed behavior (e.g. HStack, VStack, Heading, Text, and Badge in record headers).
+- Timeline date groups omit the event count when there is only one entry.
+- Routine timeline events render without cards along a connected rail within each date group. Reserve stronger surfaces for errors and expanded details/logs.
+- Record views show an adaptive identity header above tabs using available name, email, image/avatar, and status fields. Render left-aligned tabs in their own card above the separate main content card; timeline tab content uses the shared outer Card with CardBody padding and a left-aligned reading width capped at 960px. Keep existing permission-aware record actions and React text rendering for identity values.
 - Sanitize string HTML in table cells, overview cards, settings, option/merge-tag labels, and route fills with `sanitizeHtml` from `@hizzlewp/components` immediately before insertion, after interpolation and navigation-link preparation. Preserve consumer formatting and `data-navigate-collection`; raw fields and REST `.rendered` values are not trusted HTML. Keep React-node content on its React rendering path.
 - Datastore create/update responses honor validated `context`, defaulting to `edit`. Hizzle saves request `view` by default and cache the response in the requested context. Successful saves invalidate other cached contexts of the record and collection queries so filtering, ordering, and pagination totals refresh.
 - Reconcile local edits against raw server values in every response context. Clear matching edits while preserving differing edits and fields omitted by partial responses; successful saves also clear the edits submitted in that request.
@@ -9,3 +14,6 @@
 - Share page-size options from the store constants through the records package. After real list responses, derive completed page-size resolutions from that response's offset, row count, and total. Include partial final pages and do not scan previous resolution metadata. Explicit invalidation must continue to fetch; sparse lists must not appear complete.
 
 - Normalize collection pagination at the store-UI boundary through usePreparedQuery so reads and Refresh use identical arguments. Keep WordPress resolution actions and selector hooks unchanged. Expose normalizeCollectionQuery for consumers that opt in; finish one normalized entry per covered page and page size.
+- Store-UI creation/import, bulk editing/deletion, and record forms honor resolved collection `permissions`; missing metadata preserves compatibility with older datastore versions. Keep record details and remote lifecycle actions available when editing is denied, and render record fields disabled without a Save action.
+
+- Store-UI URL queries accept only standard list controls directly. Read collection-field filters exclusively from validated `hizzlewp_filters`; never forward raw URL field names into authenticated REST queries.
