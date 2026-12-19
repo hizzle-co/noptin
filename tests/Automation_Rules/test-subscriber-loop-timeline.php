@@ -18,6 +18,8 @@ class Test_Subscriber_Loop_Timeline extends Actions_Test_Case {
 			$ids[] = add_noptin_subscriber( array( 'email' => $email, 'status' => 'subscribed' ) );
 		}
 		$rule = $this->create_rule( 'test_spy_action' );
+		$rule->set_workflow_name( 'Subscriber welcome workflow' );
+		$rule->save();
 		$loop = $this->create_rule( 'loop', array( 'loop_over' => 'subscribers', 'max_iterations' => 2 ), $rule->get_id() );
 		$body = $this->create_rule( 'test_spy_action', array(), $loop->get_id() );
 		$this->create_rule( 'test_spy_action', array(), $body->get_id() );
@@ -39,7 +41,7 @@ class Test_Subscriber_Loop_Timeline extends Actions_Test_Case {
 			$rows = \Hizzle\Noptin\Subscribers\Records::activity_callback( array( 'id' => $id ) );
 			$this->assertCount( 1, $rows );
 			$this->assertSame( 'run:' . $root->get_id() . ':' . $iteration->get_id(), $rows[0]['id'] );
-			$this->assertStringContainsString( '/runs/' . $rule->get_id() . '/' . $root->get_id(), rawurldecode( $rows[0]['description']['rendered'] ) );
+			$this->assertStringContainsString( '/runs/' . $rule->get_id() . '/' . $root->get_id(), rawurldecode( $rows[0]['action']['href'] ) );
 		}
 		foreach ( Test_Spy_Action::$runs as $run ) {
 			$this->assertSame( 'site-trigger@example.test', $run['subject'] );

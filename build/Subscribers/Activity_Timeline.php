@@ -4,7 +4,7 @@ namespace Hizzle\Noptin\Subscribers;
 
 defined( 'ABSPATH' ) || exit;
 
-/** Builds a recent subscriber timeline from existing logs, automation, and sequence tasks. */
+/** Builds recent email history from existing logs, automation, and sequence tasks. */
 class Activity_Timeline {
 
 	/** Maximum entries returned by the initial, array-based record tab endpoint. */
@@ -13,16 +13,31 @@ class Activity_Timeline {
 	/**
 	 * Merge both sources before limiting, so one source cannot crowd out newer events.
 	 *
-	 * @param Subscriber $subscriber Subscriber whose history is requested.
+	 * @param Subscriber|int|string $subscriber Subscriber object, ID, or email address (including non-subscribers).
 	 * @return array|\WP_Error Timeline entries or a query error.
 	 */
 	public static function get( $subscriber ) {
-		if ( ! $subscriber->exists() || ! is_email( $subscriber->get_email() ) ) {
+
+		// An email is sufficient for logs and tasks; never require or create a subscriber record.
+		if ( is_string( $subscriber ) && is_email( $subscriber ) ) {
+			$email = $subscriber;
+		} else {
+			if ( ( is_int( $subscriber ) || ( is_string( $subscriber ) && ctype_digit( $subscriber ) ) ) && (int) $subscriber > 0 ) {
+				$subscriber = noptin_get_subscriber( (int) $subscriber );
+			}
+			if ( ! $subscriber instanceof Subscriber || ! $subscriber->exists() ) {
+				return array();
+			}
+			$email = $subscriber->get_email();
+		}
+
+		if ( ! is_email( $email ) ) {
 			return array();
 		}
+
 		$logs = \Hizzle\Noptin\Emails\Logs\Main::query(
 			array(
-				'email'    => $subscriber->get_email(),
+				'email'    => $email,
 				'per_page' => self::LIMIT,
 				'orderby'  => array(
 					'date_created' => 'DESC',
@@ -38,8 +53,8 @@ class Activity_Timeline {
 		// Subscriber access must not bypass the existing task-log read capability.
 		$collection = \Hizzle\Noptin\Tasks\Main::get( 0 )->get_collection();
 		if ( current_user_can( $collection->capabilities['read'] ?? $collection->capabillity ) ) {
-			$tasks     = self::get_sequence_tasks( $subscriber->get_email(), $collection );
-			$summaries = Activity_Task_Summaries::get( $subscriber->get_email(), self::LIMIT );
+			$tasks     = self::get_sequence_tasks( $email, $collection );
+			$summaries = Activity_Task_Summaries::get( $email, self::LIMIT );
 		}
 
 		if ( is_wp_error( $tasks ) ) {
@@ -54,6 +69,18 @@ class Activity_Timeline {
 			return $roots;
 		}
 
+		$workflow_names = array();
+		if ( $roots && current_user_can( get_noptin_collection_capability( 'automation_rules' ) ) ) {
+			// Resolve display names once per batch, rather than once per step or timeline entry.
+			$ids   = array_values( array_unique( array_filter( $roots ) ) );
+			$rules = $ids ? noptin_get_automation_rules( array( 'id' => $ids, 'per_page' => count( $ids ) ) ) : array();
+			if ( ! is_wp_error( $rules ) ) {
+				foreach ( $rules as $rule ) {
+					$workflow_names[ $rule->get_id() ] = $rule->get_workflow_name();
+				}
+			}
+		}
+
 		$entries   = array();
 		$campaigns = array();
 		foreach ( $logs as $log ) {
@@ -64,7 +91,7 @@ class Activity_Timeline {
 			$entries = array_merge( $entries, self::task_entries( $task, $roots ) );
 		}
 		foreach ( $summaries as $summary ) {
-			$entries = array_merge( $entries, self::task_entries( $summary['task'], $roots, $summary ) );
+			$entries = array_merge( $entries, self::task_entries( $summary['task'], $roots, $summary, $workflow_names ) );
 		}
 		$entries = array_filter( $entries );
 		usort( $entries, array( __CLASS__, 'compare_entries' ) );
@@ -103,7 +130,7 @@ class Activity_Timeline {
 			)
 		);
 		if ( $wpdb->last_error ) {
-			return new \WP_Error( 'subscriber_timeline_query_failed', __( 'Could not load subscriber tasks.', 'newsletter-optin-box' ) );
+			return new \WP_Error( 'subscriber_timeline_query_failed', 'Could not load subscriber tasks.' );
 		}
 		return $ids ? \Hizzle\Noptin\Tasks\Main::query( array( 'id' => array_map( 'intval', $ids ), 'per_page' => count( $ids ) ) ) : array();
 	}
@@ -208,9 +235,10 @@ class Activity_Timeline {
 	 * @param \Hizzle\Noptin\Tasks\Task $task Subscriber automation or sequence task.
 	 * @param array $roots Root task IDs mapped to workflow IDs.
 	 * @param array|null $summary Optional grouped automation run or iteration summary.
+	 * @param array $workflow_names Permission-aware workflow names keyed by rule ID.
 	 * @return array Timeline entries with the recorded logs and current task status.
 	 */
-	private static function task_entries( $task, $roots, $summary = null ) {
+	private static function task_entries( $task, $roots, $summary = null, $workflow_names = array() ) {
 		$status = $summary['status'] ?? $task->get_status();
 		$labels = array(
 			'pending'  => array( __( 'Automation scheduled', 'newsletter-optin-box' ), 'clock', 'neutral' ),
@@ -244,9 +272,6 @@ class Activity_Timeline {
 		$description = array();
 		// Resolve the recorded action, never the workflow's currently edited action.
 		$action = $is_sequence ? null : \Hizzle\Noptin\Automation_Rules\Actions\Main::get( $task->get_meta( 'action_id' ) );
-		if ( $action ) {
-			$description[] = esc_html( $action->get_name() );
-		}
 		$root_id = $task->get_parent_id() ?: $task->get_id();
 		$rule_id = $is_sequence ? 0 : ( $roots[ $root_id ] ?? 0 );
 		if ( $is_sequence ) {
@@ -257,6 +282,7 @@ class Activity_Timeline {
 				}
 			}
 		}
+		$run_action = null;
 		if ( $rule_id && current_user_can( get_noptin_collection_capability( 'automation_rules' ) ) ) {
 			$url           = add_query_arg(
 				array(
@@ -265,7 +291,10 @@ class Activity_Timeline {
 				),
 				admin_url( 'admin.php' )
 			);
-			$description[] = '<a href="' . esc_url( $url ) . '">' . esc_html__( 'View run', 'newsletter-optin-box' ) . '</a>';
+			$run_action = array( 'href' => $url, 'label' => __( 'View run', 'newsletter-optin-box' ) );
+			if ( ! empty( $workflow_names[ $rule_id ] ) ) {
+				$description[] = esc_html( $workflow_names[ $rule_id ] );
+			}
 		}
 		$scheduled = $task->get_date_scheduled();
 		if ( 'pending' === $status && $scheduled instanceof \DateTimeInterface ) {
@@ -278,7 +307,8 @@ class Activity_Timeline {
 			);
 		}
 		$messages = array();
-		foreach ( $summary ? array() : $task->get_logs() as $log ) {
+		// Summaries already hydrate only their selected task. Do not load every step's output.
+		foreach ( $task->get_logs() as $log ) {
 			if ( is_array( $log ) && isset( $log['message'] ) && is_scalar( $log['message'] ) ) {
 				$messages[] = (string) $log['message'];
 			}
@@ -309,10 +339,23 @@ class Activity_Timeline {
 			if ( ! $entry ) {
 				continue;
 			}
+			if ( ! $is_sequence ) {
+				$entry['variant'] = 'card';
+				$entry['status']  = ':created' === $suffix ? __( 'Created' ) : ( \Hizzle\Noptin\Tasks\Main::get_statuses()[ $status ] ?? $status );
+				if ( $action && ':created' !== $suffix ) {
+					$entry['meta'] = $action->get_name();
+				}
+				if ( $run_action ) {
+					$entry['action'] = $run_action;
+				}
+				if ( $messages && ':created' !== $suffix ) {
+					$entry['logs'] = $messages;
+				}
+			}
 			if ( $description ) {
 				$entry['description'] = array( 'rendered' => implode( ' · ', $description ) );
 			}
-			if ( $messages ) {
+			if ( $messages && $is_sequence ) {
 				$entry['details'] = array( 'rendered' => '<pre>' . esc_html( implode( "\n", $messages ) ) . '</pre>' );
 			}
 			$entries[] = $entry;

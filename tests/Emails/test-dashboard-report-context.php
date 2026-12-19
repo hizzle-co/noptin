@@ -4,6 +4,33 @@ require_once dirname( __DIR__ ) . '/includes/class-regression-test-case.php';
 
 /** Dashboard boot data must retain activity scope with or without a campaign selection. */
 class Test_Dashboard_Report_Context extends Noptin_Regression_Test_Case {
+	/** Boot data is available only to dashboard managers. */
+	public function set_up() {
+		parent::set_up();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		remove_all_actions( 'noptin_tasks_ensure_cron_scheduled' );
+	}
+
+	/** Operational warnings are embedded only on the main dashboard and retain direct run links. */
+	public function test_automation_attention_is_embedded_only_on_main_dashboard() {
+		$task = \Hizzle\Noptin\Tasks\Main::get( 0 );
+		$task->set_props( array(
+			'hook' => \Hizzle\Noptin\Tasks\Run_History::HOOK,
+			'primary_id' => 123, 'status' => 'failed',
+			'date_created' => time() - 2000, 'date_modified' => time() - 1000,
+		) );
+		$id = $task->save();
+		$this->assertFalse( is_wp_error( $id ) );
+		$data = $this->boot_data( array() );
+		$this->assertSame( array( (int) $id ), array_column( $data['automation_attention']['items'], 'id' ) );
+		$this->assertArrayNotHasKey( 'can_view_automation_attention', $data );
+		$this->assertArrayNotHasKey( 'automation_attention_error', $data );
+		$campaign_id = self::factory()->post->create( array( 'post_type' => 'noptin-campaign', 'post_status' => 'draft' ) );
+		foreach ( array( array( 'noptin_activity' => 'open' ), array( 'noptin_campaign' => $campaign_id ), array( 'noptin_email' => 'boot-scope@example.test' ) ) as $query ) {
+			$this->assertArrayNotHasKey( 'automation_attention', $this->boot_data( $query ) );
+		}
+	}
+
 
 	/**
 	 * Capture the actual enqueued boot data without rendering a page or running browser scripts.

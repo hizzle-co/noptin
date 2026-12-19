@@ -325,8 +325,9 @@ class Record {
 
 		// Props that accept multiple values.
 		if ( is_array( $from ) || is_array( $to ) ) {
-			$from    = is_array( $from ) ? $from : array();
-			$to      = is_array( $to ) ? $to : array();
+			// Empty sentinels represent no members; preserve nonempty scalar members in mixed transitions.
+			$from    = '' === $from || null === $from ? array() : (array) $from;
+			$to      = '' === $to || null === $to ? array() : (array) $to;
 			$added   = array_diff( $to, $from );
 			$removed = array_diff( $from, $to );
 
@@ -351,8 +352,8 @@ class Record {
 		// Fire a hook for the enum change.
 		do_action( "{$this->object_type}_{$prop}_set_to_{$to}", $this, $from );
 
-		// Fire another hook.
-		if ( '' !== $transition['from'] && is_string( $transition['from'] ) ) {
+		// Use the normalized boolean value, while keeping scalar initialization distinct from a change.
+		if ( '' !== $from && is_string( $from ) ) {
 			do_action( "{$this->object_type}_{$prop}_changed_{$from}_to_{$to}", $this );
 			do_action( "{$this->object_type}_{$prop}_changed", $this, $from, $to );
 		}
@@ -519,10 +520,14 @@ class Record {
 			// If this is an enum or boolean, record the change.
 			if ( $object->is_boolean() || $object->is_tokens || ! empty( $object->enum ) ) {
 				if ( ! $this->exists() || $value !== $this->data[ $prop ] ) {
+					// New records have no persisted previous value; a schema default is not history.
 					$this->enum_transition[ $prop ] = array(
-						'from' => $this->data[ $prop ],
+						'from' => $this->exists() ? $this->data[ $prop ] : '',
 						'to'   => $value,
 					);
+				} else {
+					// Restoring the persisted value cancels any earlier draft transition.
+					unset( $this->enum_transition[ $prop ] );
 				}
 			}
 		} else {

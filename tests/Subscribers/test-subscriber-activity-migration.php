@@ -14,6 +14,8 @@ class Test_Subscriber_Activity_Migration extends Noptin_Regression_Test_Case {
 		$id = add_noptin_subscriber( array( 'email' => wp_generate_uuid4() . '@example.test', 'status' => $status ) );
 		$this->assertTrue( is_numeric( $id ) );
 		$subscriber = noptin_get_subscriber( $id );
+		// These fixtures represent pre-lifecycle data or explicitly seed their own event rows.
+		noptin()->db()->delete_where( array( 'email' => $subscriber->get_email(), 'activity' => 'subscriber_activated' ), 'email_logs' );
 		$subscriber->set( 'date_created', 1704067200 );
 		$subscriber->set_activity( $activity );
 		$this->assertFalse( is_wp_error( $subscriber->save() ) );

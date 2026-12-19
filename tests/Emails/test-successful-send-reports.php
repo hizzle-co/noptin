@@ -3,6 +3,33 @@ require_once dirname( __DIR__ ) . '/includes/class-regression-test-case.php';
 
 /** Send attempts remain available while dashboard aggregates count only successes. */
 class Test_Successful_Send_Reports extends Noptin_Regression_Test_Case {
+	/** Failed attempts do not inflate the REST send total used by both engagement rates. */
+	public function test_campaign_list_stats_exclude_failed_sends() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$id = self::factory()->post->create( array( 'post_type' => 'noptin-campaign', 'post_status' => 'draft' ) );
+		update_post_meta( $id, 'campaign_type', 'newsletter' );
+		update_post_meta( $id, '_noptin_sends', 20 );
+		update_post_meta( $id, '_noptin_fails', 80 );
+		update_post_meta( $id, '_noptin_opens', 10 );
+		update_post_meta( $id, '_noptin_clicks', 5 );
+		$email = new \Hizzle\Noptin\Emails\Email( $id );
+		$this->assertSame( 20, $email->get_send_count() );
+		$request = new WP_REST_Request( 'GET', '/wp/v2/noptin-campaign/' . $id );
+		$request->set_query_params( array( 'context' => 'edit', '_fields' => 'id,noptin_list' ) );
+		$response = rest_do_request( $request );
+		$this->assertSame( 200, $response->get_status() );
+		$stats = $response->get_data()['noptin_list']['stats'];
+		$this->assertSame( 20, $stats['send']['count'] );
+		$this->assertSame( 10, $stats['open']['count'] );
+		$this->assertSame( 5, $stats['click']['count'] );
+		$this->assertEquals( 50, 100 * $stats['open']['count'] / $stats['send']['count'] );
+		$this->assertEquals( 25, 100 * $stats['click']['count'] / $stats['send']['count'] );
+		update_post_meta( $id, '_noptin_sends', 0 );
+		$this->assertSame( 0, $email->get_send_count() );
+		delete_post_meta( $id, '_noptin_sends' );
+		$this->assertSame( 0, $email->get_send_count() );
+	}
+
 	/** Failed and unknown outcomes are not proof of delivery and must not block retries. */
 	public function test_delivery_checks_exclude_failed_and_unknown_outcomes() {
 		$campaign_id = self::factory()->post->create( array( 'post_type' => 'noptin-campaign', 'post_status' => 'draft' ) );

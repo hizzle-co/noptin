@@ -18,6 +18,8 @@ class Test_Subscriber_Activity_Timeline extends Noptin_Regression_Test_Case {
 	private function subscriber() {
 		$id = add_noptin_subscriber( array( 'email' => wp_generate_uuid4() . '@example.test', 'status' => 'subscribed' ) );
 		$subscriber = noptin_get_subscriber( $id );
+		// These fixtures represent pre-lifecycle data or explicitly seed their own event rows.
+		noptin()->db()->delete_where( array( 'email' => $subscriber->get_email(), 'activity' => 'subscriber_activated' ), 'email_logs' );
 		$subscriber->set_activity( array( array( 'time' => time(), 'content' => 'Legacy-only activity' ) ) );
 		$subscriber->save();
 		return $subscriber;
@@ -117,7 +119,7 @@ class Test_Subscriber_Activity_Timeline extends Noptin_Regression_Test_Case {
 		$this->assertSame( 'success', $rows[2]['tone'] );
 	}
 
-	/** Child summaries link to the recorded root; execution logs stay on the run page. */
+	/** Child run cards link to the recorded root and carry only the selected task output. */
 	public function test_task_run_links_and_recorded_logs() {
 		$subscriber = $this->subscriber();
 		$root = $this->task( 'another-subject@example.test', 'complete', 1704067200 );
@@ -132,9 +134,11 @@ class Test_Subscriber_Activity_Timeline extends Noptin_Regression_Test_Case {
 		$this->assertCount( 1, $rows );
 		$this->assertSame( 'run:' . $root->get_id() . ':' . $task->get_id(), $rows[0]['id'] );
 		$this->assertSame( 'Automation failed', $rows[0]['title'] );
-		$this->assertStringContainsString( '/runs/123/' . $root->get_id(), rawurldecode( $rows[0]['description']['rendered'] ) );
+		$this->assertStringContainsString( '/runs/123/' . $root->get_id(), rawurldecode( $rows[0]['action']['href'] ) );
 		$this->assertArrayNotHasKey( 'details', $rows[0] );
-		$this->assertStringNotContainsString( 'alert(1)', wp_json_encode( $rows ) );
+		$this->assertSame( 'card', $rows[0]['variant'] );
+		$this->assertSame( 'Failed', $rows[0]['status'] );
+		$this->assertSame( array( 'task started', 'Error: <script>alert(1)</script>' ), $rows[0]['logs'] );
 	}
 
 	/** Pending work is labelled as scheduled, and its future execution time is explicit. */
@@ -147,6 +151,7 @@ class Test_Subscriber_Activity_Timeline extends Noptin_Regression_Test_Case {
 		$this->assertStringContainsString( 'Scheduled for', $rows[0]['description']['rendered'] );
 		$this->assertSame( $task->get_date_scheduled()->getTimestamp(), strtotime( $rows[0]['dateTime'] ) );
 		$this->assertSame( 'Automation created', $rows[1]['title'] );
+		$this->assertArrayNotHasKey( 'logs', $rows[1] );
 		$this->assertSame( 1704067100, strtotime( $rows[1]['dateTime'] ) );
 	}
 
@@ -156,7 +161,7 @@ class Test_Subscriber_Activity_Timeline extends Noptin_Regression_Test_Case {
 		$this->task( $subscriber->get_email(), 'manual', 1704067200 );
 		$rows = $this->timeline( $subscriber );
 		$this->assertSame( 'Automation waiting', $rows[0]['title'] );
-		$this->assertStringNotContainsString( 'Scheduled for', $rows[0]['description']['rendered'] );
+		$this->assertStringNotContainsString( 'Scheduled for', $rows[0]['description']['rendered'] ?? '' );
 	}
 
 	/** Delayed summaries keep their start and actual latest outcome dates. */
@@ -237,7 +242,7 @@ class Test_Subscriber_Activity_Timeline extends Noptin_Regression_Test_Case {
 		$rows = $this->timeline( $subscriber );
 		$this->assertCount( 2, $rows );
 		$this->assertSame( array( 1704153724, 1704067100 ), array_map( 'strtotime', array_column( $rows, 'dateTime' ) ) );
-		$this->assertStringContainsString( '/runs/123/' . $root->get_id(), rawurldecode( $rows[0]['description']['rendered'] ) );
+		$this->assertStringContainsString( '/runs/123/' . $root->get_id(), rawurldecode( $rows[0]['action']['href'] ) );
 	}
 
 	/** Subscriber iterations in a non-root loop have their own dates, states, and identities. */
@@ -258,7 +263,7 @@ class Test_Subscriber_Activity_Timeline extends Noptin_Regression_Test_Case {
 		$this->assertSame( $next, strtotime( $rows[0]['dateTime'] ) );
 		$this->assertSame( array( $next, 1704240000, 1704200000, 1704153500 ), array_map( 'strtotime', array_column( $rows, 'dateTime' ) ) );
 		$this->assertSame( 'run:' . $root->get_id() . ':' . $second->get_id() . ':latest', $rows[1]['id'] );
-		$this->assertStringContainsString( '/runs/123/' . $root->get_id(), rawurldecode( $rows[0]['description']['rendered'] ) );
+		$this->assertStringContainsString( '/runs/123/' . $root->get_id(), rawurldecode( $rows[0]['action']['href'] ) );
 		$this->assertStringNotContainsString( 'Private iteration label', wp_json_encode( $rows ) );
 	}
 
@@ -377,6 +382,8 @@ class Test_Subscriber_Activity_Timeline extends Noptin_Regression_Test_Case {
 	public function test_email_lookup_escapes_sql_wildcards() {
 		$id = add_noptin_subscriber( array( 'email' => 'scope_%+test@example.test', 'status' => 'subscribed' ) );
 		$subscriber = noptin_get_subscriber( $id );
+		// These fixtures represent pre-lifecycle data or explicitly seed their own event rows.
+		noptin()->db()->delete_where( array( 'email' => $subscriber->get_email(), 'activity' => 'subscriber_activated' ), 'email_logs' );
 		$match = $this->task( 'trigger@example.test', 'complete', 1704067200, array( 'args' => array( 'email' => $subscriber->get_email() ) ) );
 		$this->task( 'trigger@example.test', 'failed', 1704153600, array( 'args' => array( 'email' => 'scope_AB+test@example.test' ) ) );
 		$rows = $this->timeline( $subscriber );

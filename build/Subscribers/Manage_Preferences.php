@@ -347,6 +347,16 @@ class Manage_Preferences {
 			self::$error_message = $result->get_error_message();
 		} else {
 			$saved_subscriber = noptin_get_subscriber( $result );
+
+			if ( $saved_subscriber->exists() ) {
+				/**
+				 * Fires after a successful Manage Preferences form submission, even if no values changed.
+				 *
+				 * @param Subscriber $saved_subscriber The subscriber record saved by the form.
+				 */
+				do_action( 'noptin_subscriber_preferences_saved', $saved_subscriber );
+			}
+
 			if ( ! $double_optin_enabled || $saved_subscriber->get_confirmed() ) {
 				self::$updated_subscriber = $saved_subscriber;
 			}

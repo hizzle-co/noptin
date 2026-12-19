@@ -1677,12 +1677,13 @@ class Email {
 	}
 
 	/**
-	 * Number of times the email has been sent.
+	 * Number of times the email has been successfully sent.
 	 *
 	 * @return int
 	 */
 	public function get_send_count() {
-		$total = (int) get_post_meta( $this->id, '_noptin_sends', true ) + (int) get_post_meta( $this->id, '_noptin_fails', true );
+		// Engagement rates use this total as their denominator; failed sends must stay excluded.
+		$total = (int) get_post_meta( $this->id, '_noptin_sends', true );
 		return apply_filters( 'noptin_email_recipients', $total, $this );
 	}
 

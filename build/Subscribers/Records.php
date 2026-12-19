@@ -42,6 +42,7 @@ class Records extends \Hizzle\Noptin\Objects\People {
 		);
 
 		// State transition.
+		add_action( 'noptin_subscriber_created', array( $this, 'log_initial_activation' ), PHP_INT_MIN );
 		foreach ( array_keys( $this->subscriber_states() ) as $state ) {
 			add_action( $state, array( $this, 'subscriber_state_changed' ), 11, 2 );
 		}
@@ -614,6 +615,30 @@ class Records extends \Hizzle\Noptin\Objects\People {
 	}
 
 	/**
+	 * Log initial activation before creation listeners can change the subscriber again.
+	 *
+	 * @param Subscriber $subscriber Newly persisted subscriber.
+	 */
+	public function log_initial_activation( $subscriber ) {
+		if ( $subscriber instanceof Subscriber && 'subscribed' === $subscriber->get_status() ) {
+			$this->log_lifecycle( $subscriber, 'subscriber_activated' );
+		}
+	}
+
+	/**
+	 * Persist a global lifecycle event independently of automation/import suppression.
+	 *
+	 * @param Subscriber $subscriber Subscriber whose persisted status changed.
+	 * @param string     $activity Lifecycle activity name.
+	 */
+	private function log_lifecycle( $subscriber, $activity ) {
+		$result = \Hizzle\Noptin\Emails\Logs\Main::create( $activity, 0, $subscriber->get_email() );
+		if ( is_wp_error( $result ) ) {
+			noptin_error_log( $result->get_error_message() );
+		}
+	}
+
+	/**
 	 * Fired when a subscriber field changes.
 	 *
 	 * @param \Hizzle\Noptin\Subscribers\Subscriber $subscriber The subscriber.
@@ -624,6 +649,10 @@ class Records extends \Hizzle\Noptin\Objects\People {
 
 		if ( empty( $subscriber ) || ! is_a( $subscriber, '\Hizzle\Noptin\Subscribers\Subscriber' ) ) {
 			return;
+		}
+
+		if ( 'noptin_subscriber_status_changed' === current_filter() && ( 'subscribed' === $from ) !== ( 'subscribed' === $to ) ) {
+			$this->log_lifecycle( $subscriber, 'subscribed' === $to ? 'subscriber_activated' : 'subscriber_deactivated' );
 		}
 
 		$this->trigger(
@@ -1467,6 +1496,18 @@ class Records extends \Hizzle\Noptin\Objects\People {
 		}
 
 		$field_name = str_replace( 'add_to_', '', $action_id );
+
+		/**
+		 * Filters whether a subscriber automation may add values to a field.
+		 *
+		 * @param bool       $allow      Whether to add the values.
+		 * @param string     $field_name Subscriber field merge tag.
+		 * @param int|string $recipient Subscriber ID or email address resolved by the action.
+		 */
+		if ( ! apply_filters( 'noptin_allow_automation_subscriber_field_add', true, $field_name, $args['email'] ) ) {
+			// Skipping this field update should let the rest of the workflow continue.
+			return true;
+		}
 
 		return update_noptin_subscriber(
 			$args['email'],

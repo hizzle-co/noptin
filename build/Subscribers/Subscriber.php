@@ -10,7 +10,6 @@ defined( 'ABSPATH' ) || exit;
  * @version 1.0.0
  */
 class Subscriber extends \Hizzle\Store\Record {
-
 	/**
 	 * Returns the subscriber's full name.
 	 *
@@ -142,17 +141,6 @@ class Subscriber extends \Hizzle\Store\Record {
 	 */
 	public function set_status( $value ) {
 		if ( array_key_exists( $value, noptin_get_subscriber_statuses() ) ) {
-
-			// If unsubscribing, record the activity.
-			if ( $this->object_read && $this->is_active() && 'unsubscribed' === $value ) {
-				$this->record_activity( 'Unsubscribed from the newsletter' );
-			}
-
-			// If subscribing, record the activity.
-			if ( $this->object_read && 'unsubscribed' === $this->get_status() && 'subscribed' === $value ) {
-				$this->record_activity( 'Re-subscribed to the newsletter' );
-			}
-
 			$this->set_prop( 'status', $value );
 		}
 	}
@@ -260,7 +248,6 @@ class Subscriber extends \Hizzle\Store\Record {
 		// If the subscriber is confirmed, set the status to subscribed.
 		if ( $value && $this->object_read && $this->exists() && 'subscribed' !== $this->get_status() ) {
 			$this->set_status( 'subscribed' );
-			$this->record_activity( 'Confirmed email address' );
 		}
 	}
 
@@ -778,7 +765,8 @@ class Subscriber extends \Hizzle\Store\Record {
 		// Prevent blocked subscribers from being saved.
 		$current_status = $this->data['status'] ?? '';
 		if ( 'blocked' === $current_status && array_key_exists( 'status', $this->changes ) && ! current_user_can( get_noptin_collection_capability( 'subscribers' ) ) ) {
-			unset( $this->changes['status'] );
+			// Reject the notification along with the edit so blocked subscribers cannot appear activated.
+			unset( $this->changes['status'], $this->enum_transition['status'] );
 		}
 
 		return parent::save();
@@ -826,6 +814,23 @@ class Subscriber extends \Hizzle\Store\Record {
 	 */
 	public function get_hizzlewp_actions() {
 		$actions = parent::get_hizzlewp_actions();
+
+		// Reuse record actions so the activity dashboard is available without changing the tab renderer.
+		if ( $this->exists() && $this->get_email() && current_user_can_manage_noptin() ) {
+			$actions[] = array(
+				'id'        => 'view_activity_dashboard',
+				'text'      => 'View activity dashboard',
+				'href'      => add_query_arg(
+					array(
+						'page'         => 'noptin',
+						'noptin_email' => rawurlencode( $this->get_email() ),
+					),
+					admin_url( 'admin.php' )
+				),
+				'icon'      => 'chart-area',
+				'isPrimary' => true,
+			);
+		}
 
 		// Manage Preferences URL.
 		$actions[] = array(

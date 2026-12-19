@@ -63,7 +63,7 @@ class Main {
 	 */
 	public static function enqueue_scripts( $hook ) {
 		// Abort if not on the dashboard page.
-		if ( self::$hook_suffix !== $hook ) {
+		if ( self::$hook_suffix !== $hook || ! current_user_can_manage_noptin() ) {
 			return;
 		}
 
@@ -127,12 +127,20 @@ class Main {
 			),
 		);
 
+		if ( isset( $_GET['noptin_email'] ) ) {
+			$email = is_string( $_GET['noptin_email'] ) ? wp_unslash( $_GET['noptin_email'] ) : '';
+			if ( ! is_email( $email ) ) {
+				wp_die( 'Invalid email address.' );
+			}
+			$data['email'] = self::get_email_overview( $email );
+		}
+
 		$activity = isset( $_GET['noptin_activity'] ) && is_string( $_GET['noptin_activity'] )
 			? sanitize_key( wp_unslash( $_GET['noptin_activity'] ) )
 			: '';
 
 		// If we have a campaign, add it to the data.
-		if ( isset( $_GET['noptin_campaign'] ) && current_user_can( 'edit_post', $_GET['noptin_campaign'] ) ) {
+		if ( empty( $data['email'] ) && isset( $_GET['noptin_campaign'] ) && current_user_can( 'edit_post', $_GET['noptin_campaign'] ) ) {
 			$campaign         = noptin_get_email_campaign_object( (int) $_GET['noptin_campaign'] );
 			$data['campaign'] = array(
 				'id'           => $campaign->id,
@@ -216,9 +224,21 @@ class Main {
 		}
 
 		// An activity filter can apply across all campaigns, not only a selected campaign.
-		if ( $activity ) {
+		if ( $activity && empty( $data['email'] ) ) {
 			$data['campaign']['activity'] = $activity;
 		}
+
+		// Snapshot operational notices only where they are displayed, independently of report filters.
+		if ( empty( $data['email'] ) && empty( $data['campaign']['id'] ) && ! $activity ) {
+			$attention = Automation_Attention::get();
+			if ( is_wp_error( $attention ) ) {
+				$data['automation_attention_error'] = $attention->get_error_message();
+			} else {
+				$data['automation_attention'] = $attention;
+			}
+		}
+
+		Preload::load( $data );
 
 		// Localize the script.
 		wp_add_inline_script(
@@ -236,5 +256,56 @@ class Main {
 			array( 'wp-components' ),
 			$config['version']
 		);
+	}
+
+	/**
+	 * Read history without requiring the recipient to be a subscriber.
+	 *
+	 * @param string $email Exact email address to inspect.
+	 * @return array Recipient dashboard data.
+	 */
+	public static function get_email_overview( $email ) {
+		if ( ! is_string( $email ) || ! is_email( $email ) ) {
+			return array();
+		}
+
+		$data       = array(
+			'address'  => $email,
+			'limit'    => \Hizzle\Noptin\Subscribers\Activity_Timeline::LIMIT,
+			'back_url' => admin_url( 'admin.php?page=noptin' ),
+		);
+
+		$referrer = wp_get_referer();
+		// Only return to this site's dashboard script, preserving its existing filters.
+		if ( $referrer && strtok( $referrer, '?' ) === admin_url( 'admin.php' ) ) {
+			parse_str( wp_parse_url( $referrer, PHP_URL_QUERY ) ?: '', $query );
+			if ( 'noptin' === ( $query['page'] ?? null ) ) {
+				$data['back_url'] = $referrer;
+			}
+		}
+		$subscriber = noptin_get_subscriber( $email );
+
+		$data['avatar_url'] = $subscriber->exists() ? $subscriber->get_avatar_url() : get_avatar_url( $email, array( 'size' => 64 ) );
+		if ( $subscriber->exists() ) {
+			$data['subscription'] = array(
+				'status' => $subscriber->get_status(),
+				'name'   => $subscriber->get_name(),
+			);
+			if ( current_user_can( get_noptin_collection_capability( 'subscribers' ) ) ) {
+				$data['subscription']['url'] = $subscriber->get_edit_url();
+			}
+			$joined               = $subscriber->get_date_created();
+			if ( $joined instanceof \DateTimeInterface ) {
+				$data['subscription']['joined'] = wp_date( get_option( 'date_format' ), $joined->getTimestamp() );
+			}
+		}
+		$timeline = \Hizzle\Noptin\Subscribers\Activity_Timeline::get( $email );
+		if ( is_wp_error( $timeline ) ) {
+			$data['timeline_error'] = $timeline->get_error_message();
+		} else {
+			$data['timeline'] = $timeline;
+		}
+
+		return $data;
 	}
 }
