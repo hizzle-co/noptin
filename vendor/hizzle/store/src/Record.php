@@ -57,6 +57,13 @@ class Record {
 	protected $enum_transition = array();
 
 	/**
+	 * Persisted transition batches belonging to active save calls, isolated from later edits.
+	 *
+	 * @var array
+	 */
+	protected $saved_enum_transitions = array();
+
+	/**
 	 * This is false until the object is read from the DB.
 	 *
 	 * @since 1.0.0
@@ -269,6 +276,7 @@ class Record {
 
 		do_action( $this->object_type . '_before_save', $this );
 
+		$this->saved_enum_transitions[] = array();
 		try {
 
 			// Save the data.
@@ -282,6 +290,8 @@ class Record {
 			$this->enum_transitions();
 		} catch ( Store_Exception $e ) {
 			return new \WP_Error( $e->getErrorCode(), $e->getMessage(), $e->getErrorData() );
+		} finally {
+			array_pop( $this->saved_enum_transitions );
 		}
 
 		do_action( $this->object_type . '_after_save', $this );
@@ -295,10 +305,11 @@ class Record {
 	 * @since  1.0.0
 	 */
 	protected function enum_transitions() {
-		$transitions = $this->enum_transition;
+		$index       = count( $this->saved_enum_transitions ) - 1;
+		$transitions = $this->saved_enum_transitions[ $index ];
 
-		// Reset status transition variable.
-		$this->enum_transition = array();
+		// Consume only this save's batch; callbacks may stage edits or perform a nested save.
+		$this->saved_enum_transitions[ $index ] = array();
 
 		if ( is_array( $transitions ) ) {
 			foreach ( array_filter( $transitions ) as $prop => $transition ) {
@@ -434,6 +445,21 @@ class Record {
 	public function apply_changes() {
 		$this->data    = array_replace_recursive( $this->data, $this->changes ); // @codingStandardsIgnoreLine
 		$this->changes = array();
+
+		if ( ! empty( $this->saved_enum_transitions ) ) {
+			// Freeze this successful write before created/updated/saved callbacks can edit the record.
+			$index                                  = count( $this->saved_enum_transitions ) - 1;
+			$this->saved_enum_transitions[ $index ] = $this->enum_transition;
+			$this->enum_transition                  = array();
+
+			/**
+			 * Observe persisted transitions without moving the existing change hooks.
+			 *
+			 * @param Record $record Persisted record.
+			 * @param array  $transitions Field transitions committed by this save.
+			 */
+			do_action( $this->object_type . '_transitions_persisted', $this, $this->saved_enum_transitions[ $index ] );
+		}
 	}
 
 	/**

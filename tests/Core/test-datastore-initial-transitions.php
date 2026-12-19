@@ -295,6 +295,92 @@ class Test_Datastore_Initial_Transitions extends Noptin_Regression_Test_Case {
 		return array( 'create' => array( false ), 'update' => array( true ) );
 	}
 
+	/** Nested saves retain both batches and the original per-save callback order. */
+	public function test_nested_update_preserves_transitions_and_hook_order() {
+		$record = $this->collection->get( 0 );
+		$record->set( 'status', 'pending' );
+		$record->save();
+		$trace = array();
+		$inner = false;
+		add_action( $this->collection->hook_prefix( 'updated', true ), function ( $saved ) use ( &$trace, &$inner ) {
+			if ( $inner ) {
+				$trace[] = 'inner updated';
+				return;
+			}
+			$trace[] = 'outer updated enter';
+			$inner = true;
+			$saved->set( 'status', 'inactive' );
+			$this->assertFalse( is_wp_error( $saved->save() ) );
+			$inner = false;
+			$trace[] = 'outer updated exit';
+		} );
+		foreach ( array( 'saved', 'after_save' ) as $suffix ) {
+			add_action( $this->collection->hook_prefix( $suffix, true ), function () use ( &$trace, &$inner, $suffix ) {
+				$trace[] = ( $inner ? 'inner ' : 'outer ' ) . $suffix;
+			} );
+		}
+		add_action( $this->collection->hook_prefix( 'status_changed', true ), function ( $saved, $from, $to ) use ( &$trace ) {
+			$trace[] = $from . ' -> ' . $to;
+		}, 10, 3 );
+		$record->set( 'status', 'subscribed' );
+		$this->assertFalse( is_wp_error( $record->save() ) );
+		$this->assertSame( array(
+			'outer updated enter', 'inner updated', 'inner saved',
+			'subscribed -> inactive', 'inner after_save', 'outer updated exit',
+			'outer saved', 'pending -> subscribed', 'outer after_save',
+		), $trace );
+		$this->assertSame( 'inactive', $this->collection->get( $record->get_id() )->get( 'status' ) );
+	}
+
+	/** Callback edits remain drafts until another successful save commits them. */
+	public function test_updated_callback_draft_is_not_dispatched_by_outer_save() {
+		$record = $this->collection->get( 0 );
+		$record->set( 'status', 'pending' );
+		$record->save();
+		$this->listen( 'status_changed' );
+		$hook = $this->collection->hook_prefix( 'updated', true );
+		$draft = function ( $saved ) {
+			$saved->set( 'status', 'inactive' );
+		};
+		add_action( $hook, $draft );
+		$record->set( 'status', 'subscribed' );
+		$this->assertFalse( is_wp_error( $record->save() ) );
+		remove_action( $hook, $draft );
+		$this->assertSame( array( array( 'pending', 'subscribed' ) ), $this->seen( 'status_changed' ) );
+		$this->assertSame( 'subscribed', $this->collection->get( $record->get_id() )->get( 'status' ) );
+		$this->assertFalse( is_wp_error( $record->save() ) );
+		$this->assertSame( array( array( 'pending', 'subscribed' ), array( 'subscribed', 'inactive' ) ), $this->seen( 'status_changed' ) );
+	}
+
+	/** A failed nested write leaves the outer batch intact and the draft available for retry. */
+	public function test_failed_nested_save_preserves_outer_transition_and_retry() {
+		$record = $this->collection->get( 0 );
+		$record->set( 'status', 'pending' );
+		$record->save();
+		$this->listen( 'status_changed' );
+		$updated = $this->collection->hook_prefix( 'updated', true );
+		$before = $this->collection->hook_prefix( 'before_save_custom', true );
+		$fail = function ( $saved ) {
+			if ( 'inactive' === $saved->get( 'status' ) ) {
+				throw new \Hizzle\Store\Store_Exception( 'nested_write_failed', 'Isolated nested failure.' );
+			}
+		};
+		$nested = function ( $saved ) {
+			$saved->set( 'status', 'inactive' );
+			$this->assertWPError( $saved->save() );
+		};
+		add_action( $before, $fail );
+		add_action( $updated, $nested );
+		$record->set( 'status', 'subscribed' );
+		$this->assertFalse( is_wp_error( $record->save() ) );
+		remove_action( $before, $fail );
+		remove_action( $updated, $nested );
+		$this->assertSame( array( array( 'pending', 'subscribed' ) ), $this->seen( 'status_changed' ) );
+		$this->assertSame( 'subscribed', $this->collection->get( $record->get_id() )->get( 'status' ) );
+		$this->assertFalse( is_wp_error( $record->save() ) );
+		$this->assertSame( array( array( 'pending', 'subscribed' ), array( 'subscribed', 'inactive' ) ), $this->seen( 'status_changed' ) );
+	}
+
 	/** Failed creation emits nothing and a successful retry is still initialization. */
 	public function test_failed_creation_and_retry() {
 		$this->listen( 'status_set_to_pending' );

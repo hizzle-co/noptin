@@ -43,6 +43,7 @@ class Records extends \Hizzle\Noptin\Objects\People {
 
 		// State transition.
 		add_action( 'noptin_subscriber_created', array( $this, 'log_initial_activation' ), PHP_INT_MIN );
+		add_action( 'noptin_subscriber_transitions_persisted', array( $this, 'log_status_transition' ), 10, 2 );
 		foreach ( array_keys( $this->subscriber_states() ) as $state ) {
 			add_action( $state, array( $this, 'subscriber_state_changed' ), 11, 2 );
 		}
@@ -626,6 +627,24 @@ class Records extends \Hizzle\Noptin\Objects\People {
 	}
 
 	/**
+	 * Record status writes in persistence order, including saves nested inside update callbacks.
+	 *
+	 * @param Subscriber $subscriber Persisted subscriber.
+	 * @param array      $transitions Transitions committed by this save.
+	 */
+	public function log_status_transition( $subscriber, $transitions ) {
+		$status = $transitions['status'] ?? null;
+		if ( ! $subscriber instanceof Subscriber || ! $status || '' === $status['from'] ) {
+			return;
+		}
+
+		// Creation is logged separately, and inactive-to-inactive changes do not affect growth.
+		if ( ( 'subscribed' === $status['from'] ) !== ( 'subscribed' === $status['to'] ) ) {
+			$this->log_lifecycle( $subscriber, 'subscribed' === $status['to'] ? 'subscriber_activated' : 'subscriber_deactivated' );
+		}
+	}
+
+	/**
 	 * Persist a global lifecycle event independently of automation/import suppression.
 	 *
 	 * @param Subscriber $subscriber Subscriber whose persisted status changed.
@@ -649,10 +668,6 @@ class Records extends \Hizzle\Noptin\Objects\People {
 
 		if ( empty( $subscriber ) || ! is_a( $subscriber, '\Hizzle\Noptin\Subscribers\Subscriber' ) ) {
 			return;
-		}
-
-		if ( 'noptin_subscriber_status_changed' === current_filter() && ( 'subscribed' === $from ) !== ( 'subscribed' === $to ) ) {
-			$this->log_lifecycle( $subscriber, 'subscribed' === $to ? 'subscriber_activated' : 'subscriber_deactivated' );
 		}
 
 		$this->trigger(

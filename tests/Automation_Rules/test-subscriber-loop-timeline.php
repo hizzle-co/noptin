@@ -16,6 +16,8 @@ class Test_Subscriber_Loop_Timeline extends Actions_Test_Case {
 		$ids = array();
 		foreach ( array( 'loop-one@example.test', 'loop-two@example.test' ) as $email ) {
 			$ids[] = add_noptin_subscriber( array( 'email' => $email, 'status' => 'subscribed' ) );
+			// Isolate automation summaries from creation activity, covered by lifecycle tests.
+			noptin()->db()->delete_where( array( 'email' => $email, 'activity' => 'subscriber_activated' ), 'email_logs' );
 		}
 		$rule = $this->create_rule( 'test_spy_action' );
 		$rule->set_workflow_name( 'Subscriber welcome workflow' );
