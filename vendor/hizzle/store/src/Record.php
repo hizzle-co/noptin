@@ -551,9 +551,6 @@ class Record {
 						'from' => $this->exists() ? $this->data[ $prop ] : '',
 						'to'   => $value,
 					);
-				} else {
-					// Restoring the persisted value cancels any earlier draft transition.
-					unset( $this->enum_transition[ $prop ] );
 				}
 			}
 		} else {
