@@ -30,6 +30,8 @@ class Main {
 		add_action( 'noptin_pre_load_actions_page', __NAMESPACE__ . '\Actions::init' );
 		add_action( 'noptin_subscribers_before_prepare_query', __CLASS__ . '::hide_blocked_subscribers' );
 		add_action( 'noptin_recalculate_subscriber_engagement_rate', __CLASS__ . '::recalculate_subscriber_engagement_rate' );
+		add_action( 'noptin_migrate_subscriber_activity', __CLASS__ . '::migrate_subscriber_activity' );
+		add_action( 'noptin_schedule_migrate_subscriber_activity', __CLASS__ . '::schedule_migrate_subscriber_activity' );
 		add_action( 'noptin_send_confirmation_email', array( __CLASS__, 'send_confirmation_email' ) );
 		// Activate deferred automation rule tasks after subscriber confirmation.
 		add_action( 'noptin_subscriber_status_set_to_subscribed', array( __CLASS__, 'activate_deferred_subscriber_tasks' ), 20, 2 );
@@ -469,6 +471,64 @@ class Main {
 
 		$excluded[] = 'blocked';
 		$query->set( 'status_not', $excluded );
+	}
+
+	/**
+	 * Queue one page of per-subscriber migration tasks, matching engagement-rate migration tasks.
+	 *
+	 * @param int $offset First subscriber offset for this scheduler task.
+	 * @throws \Exception When reading subscribers or scheduling tasks fails.
+	 */
+	public static function schedule_migrate_subscriber_activity( $offset = 0 ) {
+		global $wpdb;
+
+		$offset      = absint( $offset );
+		$limit       = 100;
+		$table       = noptin_get_subscriber( 0 )->get_collection()->get_db_table_name();
+		$subscribers = $wpdb->get_results( $wpdb->prepare( 'SELECT id, email FROM %i ORDER BY id ASC LIMIT %d OFFSET %d', $table, $limit, $offset ) );
+
+		if ( $wpdb->last_error ) {
+			throw new \Exception( esc_html( $wpdb->last_error ) );
+		}
+
+		foreach ( $subscribers as $subscriber ) {
+			$task = create_noptin_background_task(
+				array(
+					'hook'       => 'noptin_migrate_subscriber_activity',
+					'args'       => array( $subscriber->id ),
+					'lookup_key' => $subscriber->email,
+				)
+			);
+
+			if ( is_wp_error( $task ) || ! $task || ! $task->exists() ) {
+				throw new \Exception( 'Could not schedule subscriber activity migration.' );
+			}
+		}
+	}
+
+	/**
+	 * Backfill one subscriber's historical lifecycle logs using the normal task retry mechanism.
+	 *
+	 * @param int $subscriber_id Subscriber ID.
+	 * @throws \Exception When reading or migrating the subscriber fails.
+	 */
+	public static function migrate_subscriber_activity( $subscriber_id ) {
+		global $wpdb;
+
+		$subscriber = noptin()->db()->get( $subscriber_id, 'subscribers' );
+		if ( is_wp_error( $subscriber ) ) {
+			// Deleted subscribers need no backfill; other failures must remain retryable.
+			if ( ! $wpdb->last_error && 'noptin_subscriber_not_found' === $subscriber->get_error_code() ) {
+				return;
+			}
+
+			throw new \Exception( esc_html( $subscriber->get_error_message() ) );
+		}
+
+		$result = $subscriber->migrate_activity();
+		if ( is_wp_error( $result ) ) {
+			throw new \Exception( esc_html( $result->get_error_message() ) );
+		}
 	}
 
 	/**

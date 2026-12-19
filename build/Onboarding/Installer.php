@@ -392,6 +392,8 @@ class Installer {
 			return self::upgrade_from_4();
 		} elseif ( 6 === $from ) {
 			return self::upgrade_from_6();
+		} elseif ( 7 === $from ) {
+			return self::upgrade_from_7();
 		}
 	}
 
@@ -471,6 +473,31 @@ class Installer {
 					)
 				);
 			}
+		}
+
+		// Continue the upgrade chain only after the plugin's target version advances past seven.
+		if ( noptin()->db_version > 7 ) {
+			self::upgrade_from_7();
+		}
+	}
+
+	/** Queue historical subscriber activity migration when upgrading the db from version 7 to 8. */
+	private static function upgrade_from_7() {
+		global $wpdb;
+
+		$table     = noptin_get_subscriber( 0 )->get_collection()->get_db_table_name();
+		$count     = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', $table ) );
+		$scheduled = time() + MINUTE_IN_SECONDS;
+
+		for ( $offset = 0; $offset < $count; $offset += 100 ) {
+			create_noptin_background_task(
+				array(
+					'hook'           => 'noptin_schedule_migrate_subscriber_activity',
+					'args'           => array( $offset ),
+					'date_scheduled' => $scheduled,
+				)
+			);
+			$scheduled += 5 * MINUTE_IN_SECONDS;
 		}
 	}
 }
