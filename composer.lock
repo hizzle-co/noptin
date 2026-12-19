@@ -8,16 +8,16 @@
     "packages": [
         {
             "name": "hizzle/store",
-            "version": "0.3.3",
+            "version": "0.3.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/hizzle-co/datastore.git",
-                "reference": "d214bc64db9ffec4d7881832ae97dcfc49c549ce"
+                "reference": "63fe8fdd766c57a10e4f1c050a838dbb77bc3b39"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/hizzle-co/datastore/zipball/d214bc64db9ffec4d7881832ae97dcfc49c549ce",
-                "reference": "d214bc64db9ffec4d7881832ae97dcfc49c549ce",
+                "url": "https://api.github.com/repos/hizzle-co/datastore/zipball/63fe8fdd766c57a10e4f1c050a838dbb77bc3b39",
+                "reference": "63fe8fdd766c57a10e4f1c050a838dbb77bc3b39",
                 "shasum": ""
             },
             "require": {
@@ -50,10 +50,10 @@
             ],
             "support": {
                 "issues": "https://github.com/hizzle-co/datastore/issues",
-                "source": "https://github.com/hizzle-co/datastore/tree/0.3.3"
+                "source": "https://github.com/hizzle-co/datastore/tree/0.3.4"
             },
-            "time": "2026-12-04T16:24:43+00:00",
-            "published-time": "2026-12-04T16:31:38+00:00"
+            "time": "2026-12-19T08:51:03+00:00",
+            "published-time": "2026-12-19T08:51:59+00:00"
         },
         {
             "name": "hizzle/wp",
