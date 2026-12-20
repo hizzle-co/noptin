@@ -485,7 +485,8 @@ class Installer {
 	private static function upgrade_from_7() {
 		global $wpdb;
 
-		$table     = noptin_get_subscriber( 0 )->get_collection()->get_db_table_name();
+		// Upgrades run before datastore initialization, so collection APIs are not available yet.
+		$table     = $wpdb->prefix . 'noptin_subscribers';
 		$count     = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', $table ) );
 		$scheduled = time() + MINUTE_IN_SECONDS;
 

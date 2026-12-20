@@ -138,6 +138,84 @@ class Test_Subscriber_Activity_Migration extends Noptin_Regression_Test_Case {
 		}
 	}
 
+	/**
+	 * Read historical database encodings used by old subscriber activity storage.
+	 *
+	 * @dataProvider legacy_activity_encodings
+	 * @param string $encoding Stored representation to exercise.
+	 */
+	public function test_legacy_storage_encodings_are_migrated_without_rewriting_source( $encoding ) {
+		global $wpdb;
+		$activity = array(
+			array( 'time' => 1704153600, 'content' => 'Confirmed email address' ),
+			array( 'time' => 1704240000, 'content' => 'Unsubscribed from the newsletter' ),
+		);
+		$json = wp_json_encode( $activity );
+		$raw = 'serialized-array' === $encoding ? serialize( $activity ) : ( 'serialized-json' === $encoding ? serialize( $json ) : $json );
+		$subscriber = $this->subscriber( 'unsubscribed' );
+		$table = $subscriber->get_collection()->get_db_table_name();
+		$this->assertSame( 1, $wpdb->update( $table, array( 'activity' => $raw ), array( 'id' => $subscriber->get_id() ) ) );
+		$subscriber->get_collection()->clear_cache( $subscriber );
+		$subscriber = noptin_get_subscriber( $subscriber->get_id() );
+		$this->assertSame( $activity, $subscriber->get_activity() );
+		$ids = $subscriber->migrate_activity();
+		$this->assertCount( 2, $ids );
+		$this->assertSame( array(
+			array( 'subscriber_activated', 1704153600 ),
+			array( 'subscriber_deactivated', 1704240000 ),
+		), $this->events( $subscriber ) );
+		$this->assertSame( $raw, $wpdb->get_var( $wpdb->prepare( 'SELECT activity FROM %i WHERE id = %d', $table, $subscriber->get_id() ) ) );
+		$this->assertSame( $ids, noptin_get_subscriber( $subscriber->get_id() )->migrate_activity() );
+	}
+
+	/**
+	 * Supported historical database representations, including the site's serialized activity.
+	 *
+	 * @return array Named encoding cases.
+	 */
+	public static function legacy_activity_encodings() {
+		return array(
+			'plain JSON' => array( 'json' ),
+			'serialized JSON' => array( 'serialized-json' ),
+			'serialized array' => array( 'serialized-array' ),
+		);
+	}
+
+	/** Corrupt top-level activity cannot invent lifecycle events or destroy the original payload. */
+	public function test_corrupt_activity_payload_is_preserved() {
+		global $wpdb;
+		foreach ( array( 'subscribed', 'pending' ) as $status ) {
+			$subscriber = $this->subscriber( $status );
+			$subscriber->set_activity( '{invalid historical JSON' );
+			$this->assertFalse( is_wp_error( $subscriber->save() ) );
+			$table = $subscriber->get_collection()->get_db_table_name();
+			$query = $wpdb->prepare( 'SELECT activity FROM %i WHERE id = %d', $table, $subscriber->get_id() );
+			$raw = $wpdb->get_var( $query );
+			$this->assertCount( 'subscribed' === $status ? 1 : 0, $subscriber->migrate_activity() );
+			$this->assertSame( $raw, $wpdb->get_var( $query ) );
+			$this->assertCount( 'subscribed' === $status ? 1 : 0, $this->events( $subscriber ) );
+		}
+	}
+
+	/** Matching campaign logs cannot be reused as campaign-independent lifecycle history. */
+	public function test_campaign_log_is_not_reused_for_global_lifecycle_event() {
+		$subscriber = $this->subscriber();
+		$campaign_log = \Hizzle\Noptin\Emails\Logs\Main::get( 0 );
+		$campaign_log->set_props( array(
+			'email' => $subscriber->get_email(),
+			'activity' => 'subscriber_activated',
+			'campaign_id' => 321,
+			'date_created' => 1704067200,
+		) );
+		$this->assertFalse( is_wp_error( $campaign_log->save() ) );
+		$ids = $subscriber->migrate_activity();
+		$this->assertCount( 1, $ids );
+		$this->assertNotSame( $campaign_log->get_id(), $ids[0] );
+		$this->assertSame( 0, (int) \Hizzle\Noptin\Emails\Logs\Main::get( $ids[0] )->get( 'campaign_id' ) );
+		$this->assertSame( 321, (int) \Hizzle\Noptin\Emails\Logs\Main::get( $campaign_log->get_id() )->get( 'campaign_id' ) );
+		$this->assertSame( $ids, noptin_get_subscriber( $subscriber->get_id() )->migrate_activity() );
+		$this->assertSame( 2, (int) \Hizzle\Noptin\Emails\Logs\Main::query( array( 'email' => $subscriber->get_email() ), 'count' ) );
+	}
 	/** Unix instants survive site timezone conversion and repeated-hour boundaries. */
 	public function test_historical_timestamps_in_non_utc_site_timezone() {
 		update_option( 'timezone_string', 'America/New_York' );

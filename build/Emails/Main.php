@@ -696,6 +696,11 @@ class Main {
 	 * @param int $post_id The post id.
 	 */
 	public static function on_delete_campaign( $post_id ) {
+		// This global hook also runs for ordinary posts, which are not email loads.
+		if ( 'noptin-campaign' !== get_post_type( $post_id ) ) {
+			return;
+		}
+
 		$email = new Email( $post_id );
 
 		// Ensure email exists.

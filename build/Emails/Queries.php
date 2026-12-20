@@ -52,4 +52,41 @@ class Queries {
 		$query->query_vars = self::$prepared[ $query ];
 		unset( self::$prepared[ $query ] );
 	}
+
+	/**
+	 * Logs invalid campaign-list results with their own SQL rather than the last metadata query.
+	 *
+	 * @param \WP_Query $query Completed campaign list query.
+	 */
+	public static function log_invalid_results( $query ) {
+		$invalid = array();
+		foreach ( (array) $query->posts as $record ) {
+			$id            = is_object( $record ) ? (int) ( $record->ID ?? 0 ) : (int) $record;
+			$post          = $id > 0 ? get_post( $id ) : null;
+			$returned_type = is_object( $record ) ? ( $record->post_type ?? null ) : ( $post ? $post->post_type : null );
+			if ( ! $post || 'noptin-campaign' !== $post->post_type || 'noptin-campaign' !== $returned_type ) {
+				$invalid[] = array(
+					'id'                 => $id,
+					'post_type'          => $post ? $post->post_type : null,
+					'returned_post_type' => $returned_type,
+				);
+			}
+		}
+
+		if ( empty( $invalid ) ) {
+			return;
+		}
+
+		// SQL may also describe cached/short-circuited results; do not claim it was executed.
+		log_noptin_message(
+			array(
+				'message'             => 'Noptin: rejected invalid campaign list records.',
+				'invalid_records'     => $invalid,
+				'requested_post_type' => $query->query['post_type'] ?? null,
+				'final_post_type'     => $query->get( 'post_type' ),
+				'query_sql'           => $query->request,
+				'caller'              => wp_debug_backtrace_summary(),
+			)
+		);
+	}
 }

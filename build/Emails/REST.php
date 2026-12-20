@@ -31,7 +31,7 @@ class REST extends \WP_REST_Posts_Controller {
 					return $this->get_list_data( new Email( $record['id'] ) );
 				},
 				'schema'       => array(
-					'type'                 => 'object',
+					'type'                 => array( 'object', 'null' ),
 					'readonly'             => true,
 					'context'              => array( 'edit' ),
 					'additionalProperties' => true,
@@ -174,6 +174,31 @@ class REST extends \WP_REST_Posts_Controller {
 		parent::register_routes();
 	}
 
+	/**
+	 * Retains the actual list query for diagnostics even when result filters are suppressed.
+	 *
+	 * @param \WP_REST_Request $request Collection request.
+	 * @return \WP_REST_Response|\WP_Error Collection response.
+	 */
+	public function get_items( $request ) {
+		$queries = new \SplObjectStorage();
+		$capture = static function ( $query ) use ( $queries ) {
+			if ( $query->get( 'noptin_campaign_list_query' ) ) {
+				$queries[ $query ] = null;
+			}
+		};
+
+		add_action( 'pre_get_posts', $capture, PHP_INT_MIN );
+		try {
+			return parent::get_items( $request );
+		} finally {
+			remove_action( 'pre_get_posts', $capture, PHP_INT_MIN );
+			foreach ( $queries as $query ) {
+				Queries::log_invalid_results( $query );
+			}
+		}
+	}
+
 	/** Restore through WordPress's untrash API when Core Data moves a trashed record to draft. */
 	public function update_item( $request ) {
 		$post = $this->get_post( $request['id'] );
@@ -241,14 +266,20 @@ class REST extends \WP_REST_Posts_Controller {
 	 * Describe a campaign for its authorized manager without loading editor content.
 	 *
 	 * @param Email $email
+	 * @return array|null List data, or null when the campaign could not be loaded.
 	 */
 	public function get_list_data( $email ) {
-		$type      = Main::get_email_type( $email->type );
-		$subtype   = $type ? $type->get_sub_type( $email->get_sub_type() ) : false;
-		$completed = '' !== get_post_meta( $email->id, 'completed', true );
-		$paused    = '' !== get_post_meta( $email->id, 'paused', true );
-		$statuses  = get_post_statuses();
-		$status    = 'future' === $email->status ? __( 'Scheduled', 'newsletter-optin-box' ) : ( $statuses[ $email->status ] ?? $email->status );
+		// A failed load retains draft defaults; never expose those as a saved campaign.
+		if ( ! $email->exists() ) {
+			return null;
+		}
+
+		$type          = Main::get_email_type( $email->type );
+		$subtype       = $type ? $type->get_sub_type( $email->get_sub_type() ) : false;
+		$completed     = '' !== get_post_meta( $email->id, 'completed', true );
+		$paused        = '' !== get_post_meta( $email->id, 'paused', true );
+		$statuses      = get_post_statuses();
+		$status        = 'future' === $email->status ? __( 'Scheduled', 'newsletter-optin-box' ) : ( $statuses[ $email->status ] ?? $email->status );
 		$state         = $email->status;
 		$started       = (int) get_post_meta( $email->id, '_noptin_sending_started', true );
 		$last_activity = (int) get_post_meta( $email->id, '_noptin_last_activity', true );
@@ -724,7 +755,8 @@ class REST extends \WP_REST_Posts_Controller {
 	 * @return bool Whether the current user can read the campaign.
 	 */
 	public function check_read_permission( $post ) {
-		if ( ! parent::check_read_permission( $post ) ) {
+		// Query interference must never expose another post type as a campaign.
+		if ( ! $this->is_campaign_post( $post ) || ! parent::check_read_permission( $post ) ) {
 			return false;
 		}
 
@@ -738,7 +770,7 @@ class REST extends \WP_REST_Posts_Controller {
 	 * @return bool Whether the current user can delete the campaign.
 	 */
 	protected function check_delete_permission( $post ) {
-		if ( ! parent::check_delete_permission( $post ) ) {
+		if ( ! $this->is_campaign_post( $post ) || ! parent::check_delete_permission( $post ) ) {
 			return false;
 		}
 
@@ -747,7 +779,18 @@ class REST extends \WP_REST_Posts_Controller {
 
 	/** Check the saved type independently of request-supplied metadata. */
 	protected function check_update_permission( $post ) {
-		return parent::check_update_permission( $post ) && current_user_can_manage_noptin_campaign_type( $this->get_stored_campaign_type( $post->ID ) );
+		// Newer WordPress versions use update permission to filter edit-context lists.
+		return $this->is_campaign_post( $post ) && parent::check_update_permission( $post ) && current_user_can_manage_noptin_campaign_type( $this->get_stored_campaign_type( $post->ID ) );
+	}
+
+	/**
+	 * Verifies returned records against campaign storage before serialization or mutations.
+	 *
+	 * @param \WP_Post $post Returned post.
+	 * @return bool Whether the ID belongs to an existing campaign.
+	 */
+	private function is_campaign_post( $post ) {
+		return ! empty( $post->ID ) && 'noptin-campaign' === $post->post_type && 'noptin-campaign' === get_post_type( (int) $post->ID );
 	}
 
 	/**
@@ -791,6 +834,10 @@ class REST extends \WP_REST_Posts_Controller {
 	 */
 	protected function prepare_items_query( $prepared_args = array(), $request = null ) {
 		$prepared_args = parent::prepare_items_query( $prepared_args, $request );
+
+		// Identify list queries even if a REST query filter already replaced post_type.
+		$prepared_args['noptin_campaign_list_query'] = true;
+
 		$allowed       = get_noptin_accessible_campaign_types();
 
 		$type_query = array(

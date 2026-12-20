@@ -64,13 +64,29 @@ class Preload {
 				self::reports( $email ? array( 'email' => $email ) : array(), $dates, $range['groupBy'] )
 			);
 			if ( ! $email ) {
-				$subscribers                            = array(
+				$subscribers = array(
 					'aggregate' => array( 'id' => 'COUNT' ),
 					'groupby'   => array( 'status' => 'status' ),
 				);
-				$paths[]                                = self::path( '/noptin/v1/subscribers/aggregate', $subscribers );
-				$subscribers['groupby']['date_created'] = $range['groupBy'];
-				$paths[]                                = self::path( '/noptin/v1/subscribers/aggregate', $subscribers + $dates );
+				$paths[]     = self::path( '/noptin/v1/subscribers/aggregate', $subscribers );
+				if ( ! $activity ) {
+					$cohorts                            = $subscribers;
+					$cohorts['groupby']['date_created'] = $range['groupBy'];
+					$paths[]                            = self::path( '/noptin/v1/subscribers/aggregate', $cohorts + $dates );
+				}
+				// Lifecycle growth shares the current audience count and reconstructs earlier totals.
+				$growth  = array(
+					'aggregate' => array( 'id' => 'COUNT' ),
+					'activity'  => array( 'subscriber_activated', 'subscriber_deactivated' ),
+					'groupby'   => array(
+						'activity'     => 'activity',
+						'date_created' => $range['groupBy'],
+					),
+				);
+				$paths[] = self::path( '/noptin/v1/email_logs/aggregate', $growth + $dates );
+				unset( $growth['groupby']['date_created'] );
+				$growth['date_created_after'] = gmdate( 'Y-m-d\TH:i:s.000\Z', strtotime( $dates['date_created_before'] ) - 1 );
+				$paths[]                      = self::path( '/noptin/v1/email_logs/aggregate', $growth );
 			}
 		}
 

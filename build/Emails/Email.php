@@ -113,7 +113,17 @@ class Email {
 		$post = get_post( $id );
 
 		// Abort if the post does not exist.
-		if ( empty( $post ) || ! in_array( $post->post_type, array( 'noptin-campaign' ), true ) ) {
+		if ( empty( $post ) ) {
+			$this->id = 0;
+			return false;
+		}
+
+		if ( 'noptin-campaign' !== $post->post_type ) {
+			_doing_it_wrong(
+				__METHOD__,
+				sprintf( 'Cannot load post %1$d of type "%2$s" as an email. Expected post type "noptin-campaign". Caller: %3$s', (int) $post->ID, esc_html( $post->post_type ), esc_html( wp_debug_backtrace_summary() ) ),
+				'4.5.2'
+			);
 			$this->id = 0;
 			return false;
 		}

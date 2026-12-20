@@ -67,30 +67,50 @@ class Test_Subscriber_Activity_Migration_Tasks extends Noptin_Regression_Test_Ca
 		return (int) \Hizzle\Noptin\Emails\Logs\Main::query( $args, 'count' );
 	}
 
-	/** Version seven remains dormant; a simulated future version schedules the upgrade only once. */
-	public function test_database_version_gate() {
+	/** The installer must schedule before the subscriber datastore is initialized. */
+	public function test_upgrade_defers_tasks_until_datastore_initialization() {
 		$this->subscriber();
-		$version = noptin()->db_version;
-		$this->assertSame( 7, $version );
-		update_option( 'noptin_db_version', $version );
-		Installer::maybe_upgrade_db();
-		$this->assertSame( array(), $this->tasks( self::SCHEDULE ) );
-		$this->assertSame( array(), $this->tasks() );
+		global $wpdb;
+		$hook = 'noptin_db_init';
+		$previous_count = $GLOBALS['wp_actions'][ $hook ] ?? null;
+		$previous_hook = $GLOBALS['wp_filter'][ $hook ] ?? null;
 		try {
-			// Simulate the eventual version bump in memory, without changing the plugin's version.
-			noptin()->db_version = 8;
-			Installer::maybe_upgrade_db();
+			unset( $GLOBALS['wp_actions'][ $hook ] );
+			// Isolate the deferred task callback from the site's other database-init callbacks.
+			$GLOBALS['wp_filter'][ $hook ] = new WP_Hook();
+			$this->enqueue();
+			$this->assertSame( 0, (int) $wpdb->get_var( $wpdb->prepare(
+				'SELECT COUNT(*) FROM %i WHERE hook = %s', $wpdb->prefix . 'noptin_tasks', self::SCHEDULE
+			) ) );
+			do_action( $hook );
 			$this->assertCount( 1, $this->tasks( self::SCHEDULE ) );
 			$this->assertSame( array(), $this->tasks() );
-			Installer::maybe_upgrade_db();
-			$this->assertCount( 1, $this->tasks( self::SCHEDULE ) );
-			$this->assertSame( 8, (int) get_option( 'noptin_db_version' ) );
 		} finally {
-			noptin()->db_version = $version;
+			if ( null === $previous_count ) {
+				unset( $GLOBALS['wp_actions'][ $hook ] );
+			} else {
+				$GLOBALS['wp_actions'][ $hook ] = $previous_count;
+			}
+			if ( null === $previous_hook ) {
+				unset( $GLOBALS['wp_filter'][ $hook ] );
+			} else {
+				$GLOBALS['wp_filter'][ $hook ] = $previous_hook;
+			}
 		}
+	}
+	/** Version eight schedules activity migration once when upgrading an installed version seven. */
+	public function test_database_version_gate() {
+		$this->subscriber();
+		$this->assertSame( 8, noptin()->db_version );
+		update_option( 'noptin_db_version', 7 );
+		Installer::maybe_upgrade_db();
+		$this->assertCount( 1, $this->tasks( self::SCHEDULE ) );
+		$this->assertSame( array(), $this->tasks() );
+		$this->assertSame( 8, (int) get_option( 'noptin_db_version' ) );
+		Installer::maybe_upgrade_db();
+		$this->assertCount( 1, $this->tasks( self::SCHEDULE ) );
 		$this->assertSame( 0, $this->logs() );
 	}
-
 	/** All scheduler offsets are queued up front, five minutes apart, and page independently. */
 	public function test_staggered_pages_schedule_one_task_per_subscriber() {
 		$ids = array();
@@ -235,24 +255,86 @@ class Test_Subscriber_Activity_Migration_Tasks extends Noptin_Regression_Test_Ca
 		$this->assertSame( 1, $this->logs( $second ) );
 	}
 
-	/** Existing engagement upgrades still work, and activity scheduling waits for version eight. */
+	/** A fresh install does not backfill subscribers or enqueue historical migration work. */
+	public function test_fresh_install_does_not_schedule_historical_migration() {
+		$this->subscriber();
+		$method = new ReflectionMethod( Installer::class, 'upgrade' );
+		$method->setAccessible( true );
+		$method->invoke( null, 0, 8 );
+		$this->assertSame( array(), $this->tasks( self::SCHEDULE ) );
+		$this->assertSame( array(), $this->tasks() );
+		$this->assertSame( 8, (int) get_option( 'noptin_db_version' ) );
+	}
+
+	/** An exact full page needs no extra empty scheduler task. */
+	public function test_exact_hundred_subscribers_do_not_create_an_extra_page() {
+		for ( $i = 0; $i < 100; ++$i ) {
+			$this->subscriber( array(), 'pending' );
+		}
+		$this->enqueue();
+		$pages = $this->tasks( self::SCHEDULE );
+		$this->assertCount( 1, $pages );
+		$this->assertSame( array( 0 ), json_decode( $pages[0]->get_args(), true ) );
+		$pages[0]->process();
+		$this->assertCount( 100, $this->tasks() );
+		do_action( self::SCHEDULE, 100 );
+		$this->assertCount( 100, $this->tasks() );
+		$this->assertCount( 1, $this->tasks( self::SCHEDULE ) );
+	}
+
+	/** A failed scheduler SELECT cannot look like an empty successful page and is retryable. */
+	public function test_scheduler_database_query_failure_is_retryable() {
+		global $wpdb;
+		$subscriber = $this->subscriber();
+		$this->enqueue();
+		$page = $this->tasks( self::SCHEDULE )[0];
+		$matched = false;
+		$table = $wpdb->prefix . 'noptin_subscribers';
+		$failure = static function ( $query ) use ( &$matched, $table ) {
+			if ( 0 === strpos( $query, 'SELECT id, email FROM' ) && false !== strpos( $query, $table ) ) {
+				$matched = true;
+				return 'SELECT noptin_test_missing_column FROM `' . $table . '`';
+			}
+			return $query;
+		};
+		$previous_suppression = $wpdb->suppress_errors( true );
+		add_filter( 'query', $failure );
+		try {
+			$page->process();
+		} finally {
+			remove_filter( 'query', $failure );
+			$wpdb->suppress_errors( $previous_suppression );
+		}
+		$this->assertTrue( $matched );
+		$this->assertSame( 'failed', Tasks::get( $page->get_id() )->get_status() );
+		$this->assertSame( array(), $this->tasks() );
+		$retry = Tasks::retry_task( Tasks::get( $page->get_id() ) );
+		$retry->process();
+		$this->assertSame( 'complete', Tasks::get( $retry->get_id() )->get_status() );
+		$jobs = $this->tasks();
+		$this->assertCount( 1, $jobs );
+		$jobs[0]->process();
+		$this->assertSame( 1, $this->logs( $subscriber ) );
+	}
+	/** Older engagement upgrades chain into version eight without running activity migration at seven. */
 	public function test_upgrade_from_six_chains_without_enabling_migration_early() {
 		$this->subscriber();
 		$method = new ReflectionMethod( Installer::class, 'upgrade' );
 		$method->setAccessible( true );
-		$method->invoke( null, 6, 7 );
-		$this->assertCount( 1, $this->tasks( 'noptin_recalculate_subscriber_engagement_rate' ) );
-		$this->assertSame( array(), $this->tasks( self::SCHEDULE ) );
 		$version = noptin()->db_version;
 		try {
-			// Simulate a future target only inside the disposable test environment.
+			// Exercise the old target in memory; the released plugin remains at version eight.
+			noptin()->db_version = 7;
+			$method->invoke( null, 6, 7 );
+			$this->assertCount( 1, $this->tasks( 'noptin_recalculate_subscriber_engagement_rate' ) );
+			$this->assertSame( array(), $this->tasks( self::SCHEDULE ) );
 			noptin()->db_version = 8;
 			$method->invoke( null, 6, 8 );
+			$this->assertCount( 1, $this->tasks( self::SCHEDULE ) );
+			$this->assertSame( array(), $this->tasks() );
 		} finally {
 			noptin()->db_version = $version;
 		}
-		$this->assertCount( 1, $this->tasks( self::SCHEDULE ) );
-		$this->assertSame( array(), $this->tasks() );
-		$this->assertSame( 7, noptin()->db_version );
+		$this->assertSame( 8, noptin()->db_version );
 	}
 }
