@@ -36,6 +36,15 @@ abstract class Noptin_Emails_Test_Case extends WP_UnitTestCase {
 		// Fixtures must also clear locks created by simulated foreign processes.
 		delete_option( Main::LOCK_KEY );
 
+		// Whole-queue tests need empty inventories, even when earlier fixtures committed rows.
+		// DELETE preserves the test transaction, unlike datastore cleanup with TRUNCATE.
+		global $wpdb;
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}noptin_subscribers" );
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}noptin_email_logs" );
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}noptin_tasks" );
+		$wpdb->query( "DELETE FROM {$wpdb->postmeta} WHERE post_id IN (SELECT ID FROM {$wpdb->posts} WHERE post_type = 'noptin-campaign')" );
+		$wpdb->query( "DELETE FROM {$wpdb->posts} WHERE post_type = 'noptin-campaign'" );
+
 		// Reset noptin options.
 		update_option( 'noptin_options', array() );
 
@@ -50,13 +59,15 @@ abstract class Noptin_Emails_Test_Case extends WP_UnitTestCase {
 		}
 
 		// Clear subscribers.
-		noptin()->db()->delete_all( 'subscribers' );
+		global $wpdb;
+		// DELETE preserves WordPress's rollback; datastore cleanup can TRUNCATE and commit.
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}noptin_subscribers" );
 
 		// Clear email logs.
-		noptin()->db()->delete_all( 'email_logs' );
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}noptin_email_logs" );
 
 		// Clear background tasks.
-		noptin()->db()->delete_all( 'noptin_tasks' );
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}noptin_tasks" );
 
 		// Release any existing lock.
 		Main::release_lock();

@@ -22,10 +22,10 @@ class Test_Bulk_Email_Pausing extends Noptin_Emails_Test_Case {
 	 * Set up test environment.
 	 */
 	public function set_up() {
-		// Create test subscribers.
-		$this->create_test_subscribers( self::TEST_SUBSCRIBER_COUNT );
-
 		parent::set_up();
+
+		// Create subscribers inside the parent test transaction after queue isolation.
+		$this->create_test_subscribers( self::TEST_SUBSCRIBER_COUNT );
 
 		// Limit sending to 1 email per period.
 		// to allow testing of pausing and resuming.
@@ -196,8 +196,9 @@ class Test_Bulk_Email_Pausing extends Noptin_Emails_Test_Case {
 			)
 		);
 
-		// We should have failed after the first email.
-		$this->assertEquals( 1, (int) get_post_meta( $this->campaign->id, '_noptin_sends', true ) );
+		// A failed attempt must not increment the successful delivery count.
+		$this->assertEquals( 0, (int) get_post_meta( $this->campaign->id, '_noptin_sends', true ) );
+		$this->assertNotEmpty( get_post_meta( $this->campaign->id, '_noptin_last_activity', true ) );
 
 		// There should still be recipients left to send to.
 		// The recipient that caused the error should be skipped.

@@ -105,11 +105,12 @@ class SubscriberTest extends WP_UnitTestCase {
         // Check the the subscriber is active.
         $this->assertEquals( 'unsubscribed', $subscriber->get_status(), 'Subscriber is not unsubscribed.' );
 
-        // Check if activity is updated.
-        $last_activity = $subscriber->get_activity();
-        $last_activity = end( $last_activity );
-        $last_activity = $last_activity ? $last_activity['content'] : '';
-        $this->assertEquals( 'Unsubscribed from the newsletter', $last_activity, 'Activity was not updated.' );
+        // Live status changes are recorded in lifecycle logs; legacy activity is retained for migration.
+        $deactivations = \Hizzle\Noptin\Emails\Logs\Main::query(
+            array( 'email' => $subscriber->get_email(), 'activity' => 'subscriber_deactivated' ),
+            'count'
+        );
+        $this->assertSame( 1, (int) $deactivations, 'Deactivation was not logged.' );
 
         // Resubscribe them.
         resubscribe_noptin_subscriber( self::$subscriber_id );

@@ -16,6 +16,9 @@ class Test_Subscriber_Activity_Migration_Tasks extends Noptin_Regression_Test_Ca
 		global $wpdb;
 		$table = noptin_get_subscriber( 0 )->get_collection()->get_db_table_name();
 		$this->assertNotFalse( $wpdb->query( $wpdb->prepare( 'DELETE FROM %i', $table ) ) );
+		// Whole-collection assertions need matching empty log and scheduler inventories.
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}noptin_email_logs WHERE activity IN ('subscriber_activated', 'subscriber_deactivated')" );
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}noptin_tasks WHERE hook IN ('noptin_schedule_migrate_subscriber_activity', 'noptin_migrate_subscriber_activity', 'noptin_recalculate_subscriber_engagement_rate')" );
 	}
 
 	/**
@@ -29,7 +32,9 @@ class Test_Subscriber_Activity_Migration_Tasks extends Noptin_Regression_Test_Ca
 		$id = add_noptin_subscriber( array( 'email' => wp_generate_uuid4() . '@example.test', 'status' => $status ) );
 		$this->assertTrue( is_numeric( $id ) );
 		$subscriber = noptin_get_subscriber( $id );
-		noptin()->db()->delete_where( array( 'email' => $subscriber->get_email(), 'activity' => 'subscriber_activated' ), 'email_logs' );
+		global $wpdb;
+		// Datastore delete_where() truncates empty tables and commits the test transaction.
+		$wpdb->delete( $wpdb->prefix . 'noptin_email_logs', array( 'email' => $subscriber->get_email(), 'activity' => 'subscriber_activated' ) );
 		$subscriber->set( 'date_created', 1704067200 );
 		$subscriber->set_activity( $activity );
 		$this->assertFalse( is_wp_error( $subscriber->save() ) );
