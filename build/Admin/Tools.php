@@ -20,6 +20,7 @@ class Tools {
 	 * Registers hooks.
 	 */
 	public static function add_hooks() {
+		Support_Export::add_hooks();
 		add_action( 'admin_menu', array( __CLASS__, 'tools_menu' ), 60 );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'enqueue_assets' ) );
 		add_action( 'wp_ajax_noptin_run_tool', array( __CLASS__, 'maybe_do_ajax_action' ) );
@@ -62,13 +63,14 @@ class Tools {
 		);
 
 		$data = array(
-			'ajax_url'     => admin_url( 'admin-ajax.php' ),
-			'brand'        => noptin()->white_label->get_details(),
-			'nonce'        => wp_create_nonce( 'noptin-tools' ),
-			'tools'        => array_values( self::get_tools() ),
-			'current_tool' => isset( $_GET['tool'] ) ? sanitize_key( wp_unslash( $_GET['tool'] ) ) : '',
-			'debug_log'    => get_logged_noptin_messages(),
-			'tools_url'    => add_query_arg( 'page', 'noptin-tools', admin_url( 'admin.php' ) ),
+			'ajax_url'       => admin_url( 'admin-ajax.php' ),
+			'brand'          => noptin()->white_label->get_details(),
+			'nonce'          => wp_create_nonce( 'noptin-tools' ),
+			'tools'          => array_values( self::get_tools() ),
+			'current_tool'   => isset( $_GET['tool'] ) ? sanitize_key( wp_unslash( $_GET['tool'] ) ) : '',
+			'debug_log'      => get_logged_noptin_messages(),
+			'tools_url'      => add_query_arg( 'page', 'noptin-tools', admin_url( 'admin.php' ) ),
+			'support_export' => Support_Export::get_form_config(),
 		);
 
 		wp_add_inline_script( 'noptin-tools', 'window.noptinTools = ' . wp_json_encode( $data ) . ';', 'before' );
@@ -110,12 +112,12 @@ class Tools {
 				'description' => __( 'Review notices and errors recorded by Noptin.', 'newsletter-optin-box' ),
 				'icon'        => 'editor-code',
 				'url'         => add_query_arg(
-                    array(
+					array(
 						'page' => 'noptin-tools',
 						'tool' => 'debug_log',
-                    ),
-                    admin_url( 'admin.php' )
-                ),
+					),
+					admin_url( 'admin.php' )
+				),
 				'button'      => array( 'text' => __( 'View', 'newsletter-optin-box' ) ),
 			),
 			'new_post_notification' => array(
@@ -156,6 +158,23 @@ class Tools {
 			),
 		);
 
+		if ( Support_Export::can_export() ) {
+			$tools['support_export'] = array(
+				'type'        => 'link',
+				'title'       => __( 'Support export', 'newsletter-optin-box' ),
+				'description' => __( 'Download subscriber, campaign, and automation details to share with support.', 'newsletter-optin-box' ),
+				'icon'        => 'download',
+				'url'         => add_query_arg(
+					array(
+						'page' => 'noptin-tools',
+						'tool' => 'support_export',
+					),
+					admin_url( 'admin.php' )
+				),
+				'button'      => array( 'text' => __( 'Choose details', 'newsletter-optin-box' ) ),
+			);
+		}
+
 		/**
 		 * Filters Noptin admin tools.
 		 *
@@ -193,9 +212,9 @@ class Tools {
 						array(
 							'page' => 'noptin-tools',
 							'tool' => $tool['id'],
-                        ),
-                        admin_url( 'admin.php' )
-                    ),
+						),
+						admin_url( 'admin.php' )
+					),
 					'noptin_tool',
 					'noptin_tool_nonce'
 				);
