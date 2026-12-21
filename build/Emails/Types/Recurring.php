@@ -569,7 +569,8 @@ class Recurring extends \Noptin_Automated_Email_Type {
 				break;
 
 			case 'x_days':
-				$x_days = empty( $x_days ) ? (int) $this->default_x_days() : max( 1, min( 366, $x_days ) );
+				// Existing imports and PHP callers may use intervals above the editor's maximum.
+				$x_days = empty( $x_days ) ? (int) $this->default_x_days() : max( 1, $x_days );
 
 				if ( $tries ) {
 					$next_send = noptin_string_to_timestamp( "+$x_days days $time", $last_checked_date );

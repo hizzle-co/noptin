@@ -25,7 +25,7 @@ Browser interactions and all third-party combinations require separate checks.
 ## Remaining work
 
 - Recurring dispatch around site midnight; ambiguous/nonexistent DST wall times;
-  malformed imported timing settings; rescheduling from recorded sends.
+  malformed imported timing settings; recorded-send rescheduling across DST changes.
 - Legacy anniversary registration and dispatch.
 - Interrupted large imports/exports and additional corrupt historical datasets.
 - Privacy child-cleanup failure after deleting the subscriber; explicit retention
@@ -38,9 +38,9 @@ boundary, failure, permission, and timezone cases. Review complete stdout/stderr
 Identify intentional diagnostics individually; never hide warnings for a green run.
 
 
-## Validation for this expansion
+## Validation for the initial expansion
 
-The six added regression families contain 123 cases and 428 assertions.
+The initial expansion added six regression families with 123 cases and 428 assertions.
 
 | Runtime | WordPress | Site modes | Result |
 | --- | --- | --- | --- |
@@ -53,3 +53,12 @@ Test_Post_Email_Background::test_digest_with_no_subscribers_completes_cleanly;
 the injected scheduler-failure message comes from
 Test_Subscriber_Activity_Migration_Tasks::test_scheduler_failure_and_retry.
 No unexpected PHP diagnostics occurred. Each run removed its temporary database.
+
+Follow-up compatibility review added eight recorded-send rescheduling cases, including saved 730-day intervals. These reproduce and guard against an introduced 366-day cap; existing positive intervals remain supported.
+
+Follow-up validation: all 32 recurring-calendar cases pass on PHP 7.4 and 8.3,
+WordPress 6.4 and 7.2, single site and multisite. The broader 301-case calendar,
+Date-trigger, post-notification, and digest check passes on both WordPress
+versions with PHP 7.4 (5,751 assertions each). Complete output was reviewed;
+only the verified empty-digest diagnostic appeared. The full-suite results above
+precede this follow-up correction; they were not rerun for the one-line cap removal.

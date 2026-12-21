@@ -119,4 +119,43 @@ class Test_Recurring_Calendar extends Noptin_Regression_Test_Case {
 		$this->assertFalse( next_scheduled_noptin_background_action( 'noptin_send_periodic_email', $id ) );
 		$this->assertSame( '', get_post_meta( $id, '_noptin_next_send', true ) );
 	}
+
+	/**
+	 * Existing positive intervals must survive rescheduling in each site timezone.
+	 *
+	 * @return array Site timezone and saved day interval.
+	 */
+	public static function recorded_send_cases() {
+		$cases = array();
+		foreach ( array( 'UTC', 'Asia/Kathmandu', 'America/New_York', 'Pacific/Auckland' ) as $zone ) {
+			foreach ( array( 2, 730 ) as $days ) {
+				$cases[ $zone . '-' . $days ] = array( $zone, $days );
+			}
+		}
+		return $cases;
+	}
+
+	/**
+	 * Rescheduling honors saved intervals, including values longer than the UI maximum.
+	 *
+	 * @dataProvider recorded_send_cases
+	 * @param string $zone Site timezone.
+	 * @param int    $days Saved interval.
+	 */
+	public function test_rescheduling_preserves_recorded_send_and_saved_interval( $zone, $days ) {
+		update_option( 'timezone_string', $zone );
+		$id = self::factory()->post->create( array( 'post_type' => 'noptin-campaign', 'post_status' => 'draft' ) );
+		$last_send = time() - DAY_IN_SECONDS;
+		update_post_meta( $id, '_noptin_last_send', $last_send );
+		$email = new Noptin_Recurring_Calendar_Email( array(
+			'id' => $id,
+			'options' => array( 'frequency' => 'x_days', 'x_days' => $days, 'time' => '07:00', 'next_send' => '', 'skip_days' => array() ),
+		) );
+		$anchor = ( new DateTimeImmutable( '@' . $last_send ) )->setTimezone( new DateTimeZone( $zone ) );
+		$expected = $anchor->modify( '+' . $days . ' days' )->setTime( 7, 0 )->getTimestamp() + MINUTE_IN_SECONDS;
+		( new Recurring() )->schedule_campaign( $email, true );
+		$this->assertSame( $expected, (int) next_scheduled_noptin_background_action( 'noptin_send_periodic_email', $id ) );
+		$this->assertSame( $expected, (int) get_post_meta( $id, '_noptin_next_send', true ) );
+	}
+
 }
