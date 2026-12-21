@@ -2019,6 +2019,10 @@ function noptin_array_string_match( $haystack, $needle ) {
  * @return bool
  */
 function noptin_is_conditional_logic_met( $current_value, $condition_value, $comparison ) {
+	// Malformed imported settings must not become "Array", throw, or match a rule.
+	if ( ( ! is_scalar( $current_value ) && null !== $current_value ) || ( ! is_scalar( $condition_value ) && null !== $condition_value ) ) {
+		return false;
+	}
 
 	// Convert to strings.
 	$current_value   = trim( strtolower( (string) $current_value ) );
@@ -2035,7 +2039,7 @@ function noptin_is_conditional_logic_met( $current_value, $condition_value, $com
 			return $current_value === $condition_value || noptin_array_string_match( $current_value, $condition_value );
 
 		case 'is_not':
-			return $current_value !== $condition_value || ! noptin_array_string_match( $current_value, $condition_value );
+			return ! noptin_is_conditional_logic_met( $current_value, $condition_value, 'is' );
 
 		case 'contains':
 			if ( '' === $condition_value ) {
@@ -2045,28 +2049,31 @@ function noptin_is_conditional_logic_met( $current_value, $condition_value, $com
 			return false !== strpos( $current_value, $condition_value ) || noptin_array_string_has( $current_value, $condition_value );
 
 		case 'does_not_contain':
-			return false === strpos( $current_value, $condition_value ) || ! noptin_array_string_has( $current_value, $condition_value );
+			return ! noptin_is_conditional_logic_met( $current_value, $condition_value, 'contains' );
 
 		case 'begins_with':
-			return 0 === strpos( $current_value, $condition_value );
+			return '' !== $condition_value && 0 === strpos( $current_value, $condition_value );
 
 		case 'ends_with':
-			return substr( $current_value, - strlen( $condition_value ) ) === $condition_value;
+			return '' !== $condition_value && substr( $current_value, - strlen( $condition_value ) ) === $condition_value;
 
 		case 'is_empty':
-			return empty( $current_value );
+			return '' === $current_value;
 
 		case 'is_not_empty':
-			return ! empty( $current_value );
+			return '' !== $current_value;
 
 		case 'is_greater_than':
-			return floatval( $current_value ) > floatval( $condition_value );
+			return is_numeric( $current_value ) && is_numeric( $condition_value ) && floatval( $current_value ) > floatval( $condition_value );
 
 		case 'is_less_than':
-			return floatval( $current_value ) < floatval( $condition_value );
+			return is_numeric( $current_value ) && is_numeric( $condition_value ) && floatval( $current_value ) < floatval( $condition_value );
 
 		case 'is_between':
-			$condition_value = noptin_parse_list( $condition_value );
+			$condition_value = '0' === $condition_value ? array( '0' ) : noptin_parse_list( $condition_value );
+			if ( ! is_numeric( $current_value ) || empty( $condition_value ) || count( $condition_value ) > 2 || ! is_numeric( $condition_value[0] ) || ( isset( $condition_value[1] ) && ! is_numeric( $condition_value[1] ) ) ) {
+				return false;
+			}
 			$first_value     = floatval( $condition_value[0] );
 			$second_value    = isset( $condition_value[1] ) ? floatval( $condition_value[1] ) : $first_value;
 
@@ -2075,21 +2082,26 @@ function noptin_is_conditional_logic_met( $current_value, $condition_value, $com
 		case 'is_before':
 			$current_value   = noptin_string_to_timestamp( $current_value );
 			$condition_value = noptin_string_to_timestamp( $condition_value );
-			return $current_value < $condition_value;
+			return false !== $current_value && false !== $condition_value && $current_value < $condition_value;
 
 		case 'is_after':
 			$current_value   = noptin_string_to_timestamp( $current_value );
 			$condition_value = noptin_string_to_timestamp( $condition_value );
-			return $current_value > $condition_value;
+			return false !== $current_value && false !== $condition_value && $current_value > $condition_value;
 
 		case 'is_date_between':
 			$condition_value = noptin_parse_list( $condition_value );
+			if ( empty( $condition_value ) || count( $condition_value ) > 2 ) {
+				return false;
+			}
 			$first_value     = noptin_string_to_timestamp( $condition_value[0] );
 			$second_value    = isset( $condition_value[1] ) ? noptin_string_to_timestamp( $condition_value[1] ) : $first_value;
 
 			$current_value = noptin_string_to_timestamp( $current_value );
-			return $current_value >= $first_value && $current_value <= $second_value;
+			return false !== $current_value && false !== $first_value && false !== $second_value && $current_value >= $first_value && $current_value <= $second_value;
 	}
+
+	return false;
 }
 
 /**

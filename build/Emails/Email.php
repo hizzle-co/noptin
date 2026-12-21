@@ -118,7 +118,9 @@ class Email {
 			return false;
 		}
 
-		if ( 'noptin-campaign' !== $post->post_type ) {
+		$is_revision = wp_is_post_revision( $post->ID );
+		// Campaign revisions are valid snapshots; ordinary post revisions are not emails.
+		if ( 'noptin-campaign' !== $post->post_type && ( ! $is_revision || 'noptin-campaign' !== get_post_type( $is_revision ) ) ) {
 			_doing_it_wrong(
 				__METHOD__,
 				sprintf( 'Cannot load post %1$d of type "%2$s" as an email. Expected post type "noptin-campaign". Caller: %3$s', (int) $post->ID, esc_html( $post->post_type ), esc_html( wp_debug_backtrace_summary() ) ),
@@ -132,7 +134,6 @@ class Email {
 		$data        = get_post_meta( $post->ID, 'campaign_data' );
 		$data        = wp_is_numeric_array( $data ) ? ( $data[0] ?? false ) : $data;
 		$resave      = false;
-		$is_revision = wp_is_post_revision( $post->ID );
 
 		// If this is a revision and no data is found, try to fetch the parent data.
 		if ( $is_revision && empty( $data ) ) {
@@ -184,6 +185,9 @@ class Email {
 		$this->created    = $post->post_date;
 		$this->content    = $post->post_content;
 		$this->type       = get_post_meta( $post->ID, 'campaign_type', true );
+		if ( $is_revision && ! $this->type ) {
+			$this->type = get_post_meta( $is_revision, 'campaign_type', true );
+		}
 		$this->author     = $post->post_author;
 		$this->menu_order = $post->menu_order;
 
@@ -219,15 +223,16 @@ class Email {
 			$resave                   = true;
 		}
 
-		if ( $is_revision ) {
-			$resave       = false;
-			$resave_title = false;
-		}
-
 		// Ensure we have a sender.
 		if ( ! isset( $this->options['email_sender'] ) ) {
 			$this->options['email_sender'] = $this->get_sender();
 			$resave                        = true;
+		}
+
+		// Loading a historical snapshot must never migrate it or its live parent.
+		if ( $is_revision ) {
+			$resave       = false;
+			$resave_title = false;
 		}
 
 		if ( $resave && 'auto-draft' !== $post->post_status ) {
@@ -276,8 +281,12 @@ class Email {
 		}
 
 		// Add sub-type to options array.
-		$key                   = $this->type . '_type';
-		$this->options[ $key ] = get_post_meta( $post->ID, $key, true );
+		$key = $this->type . '_type';
+		if ( $is_revision && ! metadata_exists( 'post', $post->ID, $key ) ) {
+			$this->options[ $key ] = $this->options[ $key ] ?? get_post_meta( $is_revision, $key, true );
+		} else {
+			$this->options[ $key ] = get_post_meta( $post->ID, $key, true );
+		}
 
 		// If CRON is not working properly, we need to check if the email is past the scheduled
 		// date and update its status.
@@ -1526,10 +1535,11 @@ class Email {
 	 * Saves the email.
 	 */
 	public function save() {
+		$is_revision = $this->exists() && wp_is_post_revision( $this->id );
 
 		// Prepare post args.
 		$args = array(
-			'post_type'    => 'noptin-campaign',
+			'post_type'    => $is_revision ? 'revision' : 'noptin-campaign',
 			'post_parent'  => $this->parent_id,
 			'post_title'   => empty( $this->name ) ? $this->subject : $this->name,
 			'post_status'  => $this->status,
@@ -1549,6 +1559,14 @@ class Email {
 
 		// Store subtype in a separate meta key.
 		$args['meta_input'][ $this->type . '_type' ] = $this->get_sub_type();
+
+		// wp_update_post() uses update_post_meta(), which redirects revision metadata
+		// to the parent. Save snapshot metadata explicitly after updating the revision.
+		$revision_meta = array();
+		if ( $is_revision ) {
+			$revision_meta = $args['meta_input'];
+			unset( $args['meta_input'] );
+		}
 
 		// Slash data.
 		// WP expects all data to be slashed and will unslash it (fixes '\' character issues).
@@ -1586,6 +1604,9 @@ class Email {
 
 		// Schedule the email.
 		if ( is_int( $result ) && $result ) {
+			foreach ( $revision_meta as $key => $value ) {
+				update_metadata( 'post', $result, $key, map_deep( $value, 'addslashes_strings_only' ) );
+			}
 			$this->init( $result );
 
 			if ( 'future' === $this->status ) {

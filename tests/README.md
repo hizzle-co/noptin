@@ -50,3 +50,5 @@ archive instead of WordPress SVN. The latest option pins the core archive to the
 resolved release and uses its matching release branch for tests; exact patch
 versions keep their release tags. Completed files are moved into place only after
 HTTP success.
+
+See [CORE-COVERAGE.md](CORE-COVERAGE.md) for the inventory and remaining gaps; [AGENTS.md](AGENTS.md) defines regression conventions.

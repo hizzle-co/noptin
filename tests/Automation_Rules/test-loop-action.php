@@ -57,6 +57,8 @@ class Test_Loop_Action extends Actions_Test_Case {
 		foreach ( $titles as $title ) {
 			$ids[] = self::factory()->post->create( array( 'post_title' => $title, 'post_status' => 'publish' ) );
 		}
+		// The collection supplies WordPress-rendered titles, whose entity spelling can change.
+		$titles = array_map( 'get_the_title', $ids );
 		try {
 			$outer = $this->create_rule( 'loop', array( 'loop_over' => 'post', 'max_iterations' => 2, 'post' => array( 'post__in' => $ids, 'orderby' => 'ID', 'order' => 'ASC' ) ) );
 			$outer_prefix = $outer->get_meta( 'uuid' ) ?: $outer->get_id();

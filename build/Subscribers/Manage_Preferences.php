@@ -240,13 +240,14 @@ class Manage_Preferences {
 		}
 
 		// Verify nonce.
-		if ( ! wp_verify_nonce( $_POST['noptin-manage-subscription-nonce'], 'noptin-manage-subscription-nonce' ) ) {
+		if ( ! is_string( $_POST['noptin-manage-subscription-nonce'] ) || ! wp_verify_nonce( $_POST['noptin-manage-subscription-nonce'], 'noptin-manage-subscription-nonce' ) ) {
 			self::$error_message = __( 'Could not verify nonce. Please try again.', 'newsletter-optin-box' );
 			return;
 		}
 
-		$posted = wp_unslash( $_POST['noptin_fields'] );
-		if ( empty( $posted['email'] ) || ! is_email( $posted['email'] ) ) {
+		// Malformed public payloads must not reach WordPress's string-only email validation.
+		$posted = is_array( $_POST['noptin_fields'] ) ? wp_unslash( $_POST['noptin_fields'] ) : array();
+		if ( empty( $posted['email'] ) || ! is_string( $posted['email'] ) || ! is_email( $posted['email'] ) ) {
 			self::$error_message = __( 'Missing or invalid email address.', 'newsletter-optin-box' );
 			return;
 		}

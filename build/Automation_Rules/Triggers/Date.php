@@ -598,12 +598,11 @@ class Date extends Trigger {
 
 				$last_day_of_month = (int) gmdate( 't', noptin_string_to_timestamp( "$next_year-$next_month-1" ) );
 
-				if ( $date > $last_day_of_month ) {
-					$date = $last_day_of_month;
-				}
+				// Preserve the configured day when the candidate rolls into a longer month.
+				$candidate_date = min( $date, $last_day_of_month );
 
 				if ( $is_rescheduling && ! $last_checked_date ) {
-					$next_run = noptin_string_to_timestamp( "$next_year-$next_month-$date $time" );
+					$next_run = noptin_string_to_timestamp( "$next_year-$next_month-$candidate_date $time" );
 
 					if ( self::has_local_timestamp_passed( $next_run ) ) {
 						++$next_month;

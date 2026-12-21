@@ -49,6 +49,10 @@ class Privacy {
 	 * @return array
 	 */
 	public static function export_subscriber_data( $email_address ) {
+		// Subscriber lookup also accepts IDs and keys; privacy callbacks accept only email addresses.
+		if ( ! is_string( $email_address ) || ! is_email( $email_address ) ) {
+			return array( 'data' => array(), 'done' => true );
+		}
 		$subscriber = noptin_get_subscriber( $email_address );
 
 		if ( ! $subscriber->exists() ) {
@@ -67,7 +71,7 @@ class Privacy {
 				$value = $value ? __( 'Yes', 'newsletter-optin-box' ) : __( 'No', 'newsletter-optin-box' );
 			}
 
-			if ( empty( $value ) ) {
+			if ( null === $value || '' === $value || array() === $value ) {
 				continue;
 			}
 
@@ -135,31 +139,59 @@ class Privacy {
 	 * Erases subscriber data.
 	 *
 	 * @param string $email_address The email address to erase data for.
+	 * @param int    $page WordPress erasure page. Batches always read from the start after deletion.
 	 * @return array
 	 */
-	public static function erase_subscriber_data( $email_address ) {
-		$subscriber = noptin_get_subscriber( $email_address );
-
-		// Delete email logs.
-		noptin()->db()->delete_where( array( 'email' => $email_address ), 'email_logs' );
-
-		if ( ! $subscriber->exists() ) {
-			return array(
-				'items_removed'  => false,
-				'items_retained' => false,
-				'messages'       => array(),
-				'done'           => true,
-			);
-		}
-
-		// Delete the subscriber.
-		$subscriber->delete();
-
-		return array(
-			'items_removed'  => true,
+	public static function erase_subscriber_data( $email_address, $page = 1 ) {
+		$result = array(
+			'items_removed'  => false,
 			'items_retained' => false,
-			'messages'       => array( 'Newsletter subscription deleted.' ),
+			'messages'       => array(),
 			'done'           => true,
 		);
+		if ( ! is_string( $email_address ) || ! is_email( $email_address ) ) {
+			return $result;
+		}
+
+		global $wpdb;
+		try {
+			// Delete bounded batches without offsets: earlier pages have already removed their rows.
+			$logs = \Hizzle\Noptin\Emails\Logs\Main::query( array( 'email' => $email_address, 'per_page' => 100 ) );
+			if ( is_wp_error( $logs ) || $wpdb->last_error ) {
+				throw new \RuntimeException( __( 'Could not read newsletter activity. Try again.', 'newsletter-optin-box' ) );
+			}
+			foreach ( $logs as $log ) {
+				$id = $log->get_id();
+				$deleted = $log->delete( true );
+				$exists = \Hizzle\Noptin\Emails\Logs\Main::query( array( 'id' => $id ), 'count' );
+				if ( is_wp_error( $deleted ) || ! $deleted || is_wp_error( $exists ) || $wpdb->last_error || $exists ) {
+					throw new \RuntimeException( is_wp_error( $deleted ) ? $deleted->get_error_message() : __( 'Could not delete newsletter activity. Try again.', 'newsletter-optin-box' ) );
+				}
+				$result['items_removed'] = true;
+			}
+			$remaining = \Hizzle\Noptin\Emails\Logs\Main::query( array( 'email' => $email_address ), 'count' );
+			if ( is_wp_error( $remaining ) || $wpdb->last_error ) {
+				throw new \RuntimeException( __( 'Could not read newsletter activity. Try again.', 'newsletter-optin-box' ) );
+			}
+			if ( $remaining ) {
+				$result['done'] = false;
+				return $result;
+			}
+
+			$subscriber = noptin_get_subscriber( $email_address );
+			if ( $subscriber->exists() ) {
+				$id = $subscriber->get_id();
+				$deleted = $subscriber->delete( true );
+				if ( is_wp_error( $deleted ) || ! $deleted || noptin_get_subscriber( $id )->exists() ) {
+					throw new \RuntimeException( is_wp_error( $deleted ) ? $deleted->get_error_message() : __( 'Could not delete the newsletter subscription. Try again.', 'newsletter-optin-box' ) );
+				}
+				$result['items_removed'] = true;
+				$result['messages'][] = __( 'Newsletter subscription deleted.', 'newsletter-optin-box' );
+			}
+		} catch ( \Throwable $error ) {
+			$result['items_retained'] = true;
+			$result['messages'][] = $error->getMessage();
+		}
+		return $result;
 	}
 }

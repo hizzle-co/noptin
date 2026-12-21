@@ -42,15 +42,17 @@ class Test_Form_Literal_Boundaries extends Noptin_Regression_Test_Case {
 	/** Parser entry points must not expose literal syntax to another interpreter. */
 	public function test_parser_methods_leave_replacements_protected() {
 		$tags = Forms::$smart_tags;
+		// WordPress may canonicalize numeric entities in HTML while raw field data stays exact.
+		$html_payload = wp_kses_post( $this->payload );
 		$outputs = array(
-			$tags->replace_in_form_content( '{boundary_value}' ),
-			$tags->replace_in_form_response( '{boundary_value}' ),
-			$tags->replace_for_render( '{boundary_value}' ),
-			$tags->replace_for_submission( '{boundary_value}', Forms::$listener ),
+			array( $tags->replace_in_form_content( '{boundary_value}' ), $html_payload ),
+			array( $tags->replace_in_form_response( '{boundary_value}' ), $html_payload ),
+			array( $tags->replace_for_render( '{boundary_value}' ), $this->payload ),
+			array( $tags->replace_for_submission( '{boundary_value}', Forms::$listener ), $this->payload ),
 		);
-		foreach ( $outputs as $output ) {
+		foreach ( $outputs as list( $output, $expected ) ) {
 			$this->assertStringContainsString( 'NOPTINLITERALV1_', $output );
-			$this->assertSame( $this->payload, Dynamic_Content_Tags::restore_literals( $tags->replace_in_form_content( $output ) ) );
+			$this->assertSame( $expected, Dynamic_Content_Tags::restore_literals( $tags->replace_in_form_content( $output ) ) );
 		}
 		$this->assertSame( 0, $this->executions );
 	}
@@ -65,7 +67,7 @@ class Test_Form_Literal_Boundaries extends Noptin_Regression_Test_Case {
 		add_shortcode( 'boundary_authored', static function () use ( &$authored ) { ++$authored; return 'Authored'; } );
 		$format = new ReflectionMethod( Renderer::class, 'format_text' );
 		$format->setAccessible( true );
-		$this->assertSame( 'Authored ' . $this->payload, $format->invoke( null, '[boundary_authored] {boundary_value}' ) );
+		$this->assertSame( 'Authored ' . wp_kses_post( $this->payload ), $format->invoke( null, '[boundary_authored] {boundary_value}' ) );
 		$this->assertSame( 1, $authored );
 		$this->assertSame( 0, $this->executions );
 	}
@@ -76,17 +78,18 @@ class Test_Form_Literal_Boundaries extends Noptin_Regression_Test_Case {
 		$listener->processed_form = true;
 		$listener->last_event = 'subscribed';
 		$listener->cached = array( 'success' => 'Thanks {boundary_value}' );
+		$html_payload = wp_kses_post( $this->payload );
 		add_filter( 'noptin_form_response_html', function ( $html ) {
 			$this->assertStringContainsString( 'NOPTINLITERALV1_', $html );
 			return Forms::$smart_tags->replace_in_form_response( $html );
 		}, 20 );
-		$this->assertStringContainsString( 'Thanks ' . $this->payload, $listener->get_response_html() );
-		$this->assertStringContainsString( $this->payload, $listener->get_response_json()['data']['msg'] );
+		$this->assertStringContainsString( 'Thanks ' . $html_payload, $listener->get_response_html() );
+		$this->assertStringContainsString( $html_payload, $listener->get_response_json()['data']['msg'] );
 		$format = new ReflectionMethod( Renderer::class, 'format_text' );
 		$format->setAccessible( true );
-		$this->assertStringContainsString( $this->payload, $format->invoke( null, '{response}' ) );
+		$this->assertStringContainsString( $html_payload, $format->invoke( null, '{response}' ) );
 		$listener->error->add( 'boundary_error', 'Error {boundary_value}' );
-		$this->assertStringContainsString( 'Error ' . $this->payload, $listener->get_response_html() );
+		$this->assertStringContainsString( 'Error ' . $html_payload, $listener->get_response_html() );
 		$this->assertStringNotContainsString( 'NOPTINLITERALV1_', $listener->get_response_json()['data'] );
 		$this->assertSame( 0, $this->executions );
 	}

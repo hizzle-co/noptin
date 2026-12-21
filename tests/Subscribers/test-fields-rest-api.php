@@ -339,4 +339,67 @@ class Test_Fields_REST_API extends WP_UnitTestCase {
 		$this->assertNotContains( 'source-b', $action_tags_b, 'Rule B action settings should not reference source-b' );
 		$this->assertSame( 'target', $conditional_logic_value_b, 'Rule B conditional logic value should be the target tag' );
 	}
+	/**
+	 * Tag operations which must also update restorable campaign snapshots.
+	 *
+	 * @return array Rename and merge cases.
+	 */
+	public static function revision_operations() {
+		return array( 'rename' => array( false ), 'merge' => array( true ) );
+	}
+
+	/**
+	 * Revisions participate in tag updates without changing unrelated posts or their types.
+	 *
+	 * @dataProvider revision_operations
+	 * @param bool $merge Whether to merge instead of rename.
+	 */
+	public function test_field_option_changes_update_campaign_revisions_only( $merge ) {
+		update_option( 'noptin_subscriber_tags', array( 'old-tag', 'target' ), false );
+		$campaign = $this->create_campaign_with_subscriber_option( 'tags', array( 'old-tag' ) );
+		$revision = self::factory()->post->create( array(
+			'post_type' => 'revision', 'post_status' => 'inherit', 'post_parent' => $campaign->id,
+			'post_title' => 'Historical campaign', 'post_content' => 'Historical body',
+		) );
+		$data = $campaign->options;
+		$data['subject'] = 'Historical subject';
+		update_metadata( 'post', $revision, 'campaign_data', (object) $data );
+		$post = self::factory()->post->create();
+		$unrelated_revision = self::factory()->post->create( array(
+			'post_type' => 'revision', 'post_status' => 'inherit', 'post_parent' => $post,
+		) );
+		update_metadata( 'post', $post, 'campaign_data', (object) $data );
+		update_metadata( 'post', $unrelated_revision, 'campaign_data', (object) $data );
+		try {
+			$request = new WP_REST_Request( 'POST', '/noptin/v1/subscribers/fields/tags/old-tag' );
+			$request->set_param( 'field', 'tags' );
+			if ( $merge ) {
+				$request->set_param( 'target_option', 'target' );
+				$request->set_param( 'source_options', array( 'old-tag' ) );
+				$response = Fields_REST_API::merge_field_options( $request );
+			} else {
+				$request->set_param( 'option', 'old-tag' );
+				$request->set_param( 'value', 'target' );
+				$response = Fields_REST_API::update_field_option( $request );
+			}
+			$this->assertNotWPError( $response );
+			$this->assertSame( array( 'target' ), Email::from( $campaign->id )->options['noptin_subscriber_options']['tags'] );
+			$this->assertSame( array( 'target' ), Email::from( $revision )->options['noptin_subscriber_options']['tags'] );
+			$this->assertSame( 'Historical subject', Email::from( $revision )->subject );
+			$this->assertSame( 'Test Subject', Email::from( $campaign->id )->subject );
+			$this->assertSame( 'revision', get_post_type( $revision ) );
+			$this->assertSame( $campaign->id, wp_get_post_parent_id( $revision ) );
+			$this->assertSame( 'Historical body', get_post_field( 'post_content', $revision ) );
+			foreach ( array( $post, $unrelated_revision ) as $unrelated ) {
+				$this->assertEquals( (object) $data, get_post_meta( $unrelated, 'campaign_data', true ) );
+			}
+			$this->assertSame( 'post', get_post_type( $post ) );
+			$this->assertSame( 'revision', get_post_type( $unrelated_revision ) );
+			$this->assertSame( $campaign->id, wp_restore_post_revision( $revision ) );
+			$this->assertSame( array( 'target' ), Email::from( $campaign->id )->options['noptin_subscriber_options']['tags'] );
+		} finally {
+			wp_delete_post( $post, true );
+		}
+	}
+
 }

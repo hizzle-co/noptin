@@ -1004,12 +1004,17 @@ class Fields_REST_API {
 
 		$like = '%' . $wpdb->esc_like( $field ) . '%';
 
+		// Update restorable campaign snapshots too, without treating unrelated post metadata as emails.
 		$email_ids = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT post_id
-				 FROM {$wpdb->postmeta}
-				 WHERE meta_key = 'campaign_data'
-				 AND meta_value LIKE %s",
+				"SELECT DISTINCT campaign_meta.post_id
+				 FROM {$wpdb->postmeta} AS campaign_meta
+				 INNER JOIN {$wpdb->posts} AS campaign_post ON campaign_post.ID = campaign_meta.post_id
+				 LEFT JOIN {$wpdb->posts} AS campaign_parent ON campaign_parent.ID = campaign_post.post_parent
+				 WHERE campaign_meta.meta_key = 'campaign_data'
+				 AND campaign_meta.meta_value LIKE %s
+				 AND (campaign_post.post_type = 'noptin-campaign'
+				      OR (campaign_post.post_type = 'revision' AND campaign_parent.post_type = 'noptin-campaign'))",
 				$like
 			)
 		);

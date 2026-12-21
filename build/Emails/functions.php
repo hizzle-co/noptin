@@ -94,7 +94,7 @@ function noptin_generate_email_content( $email, $recipient, $track = true ) {
  */
 function noptin_convert_html_to_text( $html ) {
 
-	if ( empty( $html ) ) {
+	if ( null === $html || '' === $html || ! is_scalar( $html ) ) {
 		return '';
 	}
 
