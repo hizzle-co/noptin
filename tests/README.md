@@ -37,3 +37,16 @@ in a child process fails the parent PHPUnit test.
 
 Third-party plugin checks, connection-library checks, and browser fixture helpers
 remain in `noptin-premium/tests`; its README lists the retained scripts and reasons.
+
+## CI installer checks
+
+Run `node --test tests/install-wp-tests.cjs` to check archive downloads, HTTP 504
+retries, redirects, release refs, partial-install repair, and permanent HTTP errors
+against a local fixture server. It requires Node, Bash, curl, tar, and PHP and never
+creates a database. Set `NOPTIN_TEST_BASH` when Bash is outside PATH.
+
+The CI installer downloads the test library and config sample from one GitHub
+archive instead of WordPress SVN. The latest option pins the core archive to the
+resolved release and uses its matching release branch for tests; exact patch
+versions keep their release tags. Completed files are moved into place only after
+HTTP success.

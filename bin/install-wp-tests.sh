@@ -5,6 +5,8 @@ if [ $# -lt 3 ]; then
 	exit 1
 fi
 
+set -e
+
 DB_NAME=$1
 DB_USER=$2
 DB_PASS=$3
@@ -18,11 +20,18 @@ WP_TESTS_DIR=${WP_TESTS_DIR-$TMPDIR/wordpress-tests-lib}
 WP_CORE_DIR=${WP_CORE_DIR-$TMPDIR/wordpress}
 
 download() {
-    if [ `which curl` ]; then
-        curl -s "$1" > "$2";
-    elif [ `which wget` ]; then
-        wget -nv -O "$2" "$1"
-    fi
+	# Fail on HTTP errors and publish only a complete download. curl retries
+	# transient HTTP failures, including the 504s seen from WordPress servers.
+	if command -v curl >/dev/null 2>&1; then
+		curl --fail --location --silent --show-error --retry 5 --retry-delay 2 --retry-max-time 180 \
+			--connect-timeout 15 --max-time 180 --output "$2.part" "$1" || return $?
+	elif command -v wget >/dev/null 2>&1; then
+		wget -nv --tries=6 --waitretry=2 --timeout=30 -O "$2.part" "$1" || return $?
+	else
+		echo "curl or wget is required to download WordPress test files." >&2
+		return 1
+	fi
+	mv "$2.part" "$2"
 }
 
 if [[ $WP_VERSION =~ ^[0-9]+\.[0-9]+\-(beta|RC)[0-9]+$ ]]; then
@@ -41,15 +50,15 @@ elif [[ $WP_VERSION =~ [0-9]+\.[0-9]+\.[0-9]+ ]]; then
 elif [[ $WP_VERSION == 'nightly' || $WP_VERSION == 'trunk' ]]; then
 	WP_TESTS_TAG="trunk"
 else
-	# http serves a single offer, whereas https serves multiple. we only want one
-	download http://api.wordpress.org/core/version-check/1.7/ /tmp/wp-latest.json
-	grep '[0-9]+\.[0-9]+(\.[0-9]+)?' /tmp/wp-latest.json
-	LATEST_VERSION=$(grep -o '"version":"[^"]*' /tmp/wp-latest.json | sed 's/"version":"//')
-	if [[ -z "$LATEST_VERSION" ]]; then
+	# Resolve once over HTTPS and pin core plus tests to the same stable release.
+	download https://api.wordpress.org/core/version-check/1.7/ "$TMPDIR/wp-latest.json"
+	LATEST_VERSION=$(php -r '$data = json_decode(file_get_contents($argv[1]), true); echo $data["offers"][0]["version"] ?? "";' "$TMPDIR/wp-latest.json")
+	if [[ ! $LATEST_VERSION =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
 		echo "Latest WordPress version could not be found"
 		exit 1
 	fi
-	WP_TESTS_TAG="tags/$LATEST_VERSION"
+	# The release branch is available even while a new GitHub release tag is missing.
+	WP_TESTS_TAG="branches/$(echo "$LATEST_VERSION" | cut -d. -f1,2)"
 fi
 set -ex
 
@@ -68,7 +77,7 @@ install_wp() {
 		mv $TMPDIR/wordpress-trunk/wordpress/* $WP_CORE_DIR
 	else
 		if [ $WP_VERSION == 'latest' ]; then
-			local ARCHIVE_NAME='latest'
+			local ARCHIVE_NAME="wordpress-$LATEST_VERSION"
 		elif [[ $WP_VERSION =~ [0-9]+\.[0-9]+ ]]; then
 			# https serves multiple offers, whereas http serves single.
 			download https://api.wordpress.org/core/version-check/1.7/ $TMPDIR/wp-latest.json
@@ -103,17 +112,30 @@ install_test_suite() {
 		local ioption='-i'
 	fi
 
-	# set up testing suite if it doesn't yet exist
-	if [ ! -d $WP_TESTS_DIR ]; then
-		# set up testing suite
-		mkdir -p $WP_TESTS_DIR
-		rm -rf $WP_TESTS_DIR/{includes,data}
-		svn export --quiet --ignore-externals https://develop.svn.wordpress.org/${WP_TESTS_TAG}/tests/phpunit/includes/ $WP_TESTS_DIR/includes
-		svn export --quiet --ignore-externals https://develop.svn.wordpress.org/${WP_TESTS_TAG}/tests/phpunit/data/ $WP_TESTS_DIR/data
+	local tests_ref
+	case "$WP_TESTS_TAG" in
+		branches/*) tests_ref="refs/heads/${WP_TESTS_TAG#branches/}" ;;
+		tags/*) tests_ref="refs/tags/${WP_TESTS_TAG#tags/}" ;;
+		trunk) tests_ref="refs/heads/trunk" ;;
+	esac
+
+	# One archive avoids SVN per-file requests and repairs interrupted installs.
+	# Strip the repository/tests/phpunit prefix while retaining includes and data.
+	if [ ! -f "$WP_TESTS_DIR/includes/bootstrap.php" ] || [ ! -d "$WP_TESTS_DIR/data" ] || [ ! -f "$WP_TESTS_DIR/wp-tests-config.php" ]; then
+		local archive="$TMPDIR/wordpress-develop.tar.gz"
+		local archive_root
+		download "https://codeload.github.com/WordPress/wordpress-develop/tar.gz/$tests_ref" "$archive"
+		archive_root=$(tar -tzf "$archive" | sed -n '1s,/.*,,p')
+		mkdir -p "$WP_TESTS_DIR"
+		tar --strip-components=3 -zxmf "$archive" -C "$WP_TESTS_DIR" \
+			"$archive_root/tests/phpunit/includes" "$archive_root/tests/phpunit/data"
+		if [ ! -f "$WP_TESTS_DIR/wp-tests-config.php" ]; then
+			tar -xzOf "$archive" "$archive_root/wp-tests-config-sample.php" > "$WP_TESTS_DIR/wp-tests-config-sample.php"
+		fi
 	fi
 
-	if [ ! -f wp-tests-config.php ]; then
-		download https://develop.svn.wordpress.org/${WP_TESTS_TAG}/wp-tests-config-sample.php "$WP_TESTS_DIR"/wp-tests-config.php
+	if [ ! -f "$WP_TESTS_DIR/wp-tests-config.php" ]; then
+		cp "$WP_TESTS_DIR/wp-tests-config-sample.php" "$WP_TESTS_DIR/wp-tests-config.php"
 		# remove all forward slashes in the end
 		WP_CORE_DIR=$(echo $WP_CORE_DIR | sed "s:/\+$::")
 		sed $ioption "s:dirname( __FILE__ ) . '/src/':'$WP_CORE_DIR/':" "$WP_TESTS_DIR"/wp-tests-config.php

@@ -1,6 +1,7 @@
 # Auto detect text files and perform LF normalization
 *.png binary
 *.php text eol=lf
+*.sh text eol=lf
 /tests/ export-ignore
 /.github/ export-ignore
 /.wordpress-org/ export-ignore

@@ -40,6 +40,9 @@ jobs:
           echo "WP_TESTS_PHPUNIT_POLYFILLS_PATH=$HOME/.composer/vendor/yoast/phpunit-polyfills" >> $GITHUB_ENV
           source $HOME/.bashrc
 
+      - name: Check test installer recovery
+        run: node --test tests/install-wp-tests.cjs
+
       - name: Run Tests on ${{ matrix.wordpress-version }}
         run: |
           bash bin/install-wp-tests.sh wordpress_test root '' 127.0.0.1 ${{ matrix.wordpress-version }} false
