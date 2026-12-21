@@ -17,6 +17,20 @@ defined( 'ABSPATH' ) || exit;
 class Date_Time extends \DateTime {
 
 	/**
+	 * Return the instant without recalculating an ambiguous local DST hour.
+	 *
+	 * PHP before 8.1 can change both the timestamp and offset when the native
+	 * getTimestamp() recalculates a named-zone date during the repeated hour.
+	 * Formatting U reads the existing instant without that recalculation.
+	 *
+	 * @return int Unix timestamp.
+	 */
+	#[\ReturnTypeWillChange]
+	public function getTimestamp() {
+		return (int) $this->format( 'U' );
+	}
+
+	/**
 	 * Output an ISO 8601 date string in local (WordPress) timezone.
 	 *
 	 * @since  1.0.0
