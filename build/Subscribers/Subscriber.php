@@ -818,17 +818,16 @@ class Subscriber extends \Hizzle\Store\Record {
 		// Reuse record actions so the activity dashboard is available without changing the tab renderer.
 		if ( $this->exists() && $this->get_email() && current_user_can_manage_noptin() ) {
 			$actions[] = array(
-				'id'        => 'view_activity_dashboard',
-				'text'      => 'View activity dashboard',
-				'href'      => add_query_arg(
+				'id'   => 'view_activity_dashboard',
+				'text' => 'View activity dashboard',
+				'href' => add_query_arg(
 					array(
 						'page'         => 'noptin',
 						'noptin_email' => rawurlencode( $this->get_email() ),
 					),
 					admin_url( 'admin.php' )
 				),
-				'icon'      => 'chart-area',
-				'isPrimary' => true,
+				'icon' => 'chart-area',
 			);
 		}
 
@@ -1125,12 +1124,15 @@ class Subscriber extends \Hizzle\Store\Record {
 	 */
 	public function delete( $force_delete = false ) {
 
-		$email = $this->get_email();
+		$email  = $this->get_email();
 		$result = parent::delete( $force_delete );
 		if ( true === $result && is_string( $email ) && is_email( $email ) ) {
 			// Delete only associated records. delete_where() can TRUNCATE an empty
 			// collection and commit unrelated in-flight writes on the same connection.
-			foreach ( array( 'email_logs' => array( 'email' => $email ), 'tasks' => array( 'subject' => $email ) ) as $collection => $query ) {
+			foreach ( array(
+				'email_logs' => array( 'email' => $email ),
+				'tasks'      => array( 'subject' => $email ),
+			) as $collection => $query ) {
 				$records = noptin()->db()->query( $collection, $query );
 				if ( is_wp_error( $records ) ) {
 					return $records;
