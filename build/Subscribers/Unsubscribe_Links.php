@@ -162,7 +162,8 @@ class Unsubscribe_Links {
 						'cardProps'   => array( 'size' => 'medium' ),
 						'repeaterKey' => array(
 							'to'          => 'key',
-							'display'     => '[[unsubscribe_url type="%s"]]',
+							// Keys are sanitized identifiers; omit quotes so the tag works in email link fields.
+							'display'     => '[[unsubscribe_url type=%s]]',
 							'collapsible' => false,
 							'maxLength'   => 3,
 						),
