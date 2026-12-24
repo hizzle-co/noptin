@@ -159,9 +159,15 @@ class Main {
 
 	/** Applies Noptin's colors to shared navigation bars on its admin screens. */
 	public static function add_navigation_theme() {
+		global $admin_page_hooks;
+
+		// WordPress derives submenu body classes from the menu title, which may be white-labeled.
+		$prefix = preg_replace( '/[^a-z0-9_-]+/i', '-', $admin_page_hooks['noptin'] ?? 'noptin' );
+
+		// Attach the theme before printing, even if another hook enqueues the stylesheet later.
 		wp_add_inline_style(
 			'hizzlewp-components',
-			':is(#noptin-field-manager-app, .noptin-campaign-list, .noptin-settings) .hizzlewp-navigation-bar { --hizzle-navigation-accent: #a01442; --hizzle-navigation-accent-background: #fff0f5; }'
+			"body:is(.toplevel_page_noptin, .post-type-noptin-form, [class^=\"{$prefix}_page_\"], [class*=\" {$prefix}_page_\"]) { --hizzle-navigation-accent: #a01442; --hizzle-navigation-accent-background: #fff0f5; }"
 		);
 	}
 
