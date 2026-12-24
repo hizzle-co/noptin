@@ -52,21 +52,20 @@
                 "issues": "https://github.com/hizzle-co/datastore/issues",
                 "source": "https://github.com/hizzle-co/datastore/tree/0.3.5"
             },
-            "time": "2026-12-19T10:02:03+00:00",
-            "published-time": "2026-12-19T10:02:33+00:00"
+            "time": "2026-12-19T10:02:03+00:00"
         },
         {
             "name": "hizzle/wp",
-            "version": "1.6.1",
+            "version": "1.6.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/hizzle-co/hizzle.git",
-                "reference": "0e54af45cb450874f65a7774a3c15f75b55a6ed4"
+                "reference": "6b2e109ebf75420bc59bf77205e9cbb2b6bf9032"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/hizzle-co/hizzle/zipball/0e54af45cb450874f65a7774a3c15f75b55a6ed4",
-                "reference": "0e54af45cb450874f65a7774a3c15f75b55a6ed4",
+                "url": "https://api.github.com/repos/hizzle-co/hizzle/zipball/6b2e109ebf75420bc59bf77205e9cbb2b6bf9032",
+                "reference": "6b2e109ebf75420bc59bf77205e9cbb2b6bf9032",
                 "shasum": ""
             },
             "require": {
@@ -99,10 +98,9 @@
             ],
             "support": {
                 "issues": "https://github.com/hizzle-co/hizzle/issues",
-                "source": "https://github.com/hizzle-co/hizzle/tree/v1.6.1"
+                "source": "https://github.com/hizzle-co/hizzle/tree/v1.6.2"
             },
-            "time": "2026-12-18T08:28:14+00:00",
-            "published-time": "2026-12-18T08:28:23+00:00"
+            "time": "2026-12-24T05:53:36+00:00"
         },
         {
             "name": "symfony/css-selector",
@@ -263,5 +261,5 @@
     "prefer-lowest": false,
     "platform": {},
     "platform-dev": {},
-    "plugin-api-version": "2.11.0"
+    "plugin-api-version": "2.6.0"
 }
