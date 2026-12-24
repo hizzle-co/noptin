@@ -750,26 +750,14 @@ function resubscribe_noptin_subscriber( $subscriber ) {
 }
 
 /**
- * Sync user when subscription status changes.
+ * Retained compatibility entry point for the retired WordPress user-meta synchronization.
  *
+ * @deprecated Subscriber status determines email eligibility; no synchronization is needed.
  * @param \Hizzle\Noptin\Subscribers\Subscriber $subscriber Subscriber object.
  */
 function sync_user_on_noptin_subscription_status_change( $subscriber ) {
-	$user = get_user_by( 'email', $subscriber->get_email() );
-
-	if ( ! $user ) {
-		return;
-	}
-
-	if ( 'unsubscribed' === $subscriber->get_status() ) {
-		update_user_meta( $user->ID, 'noptin_unsubscribed', 'unsubscribed' );
-		return;
-	}
-
-	delete_user_meta( $user->ID, 'noptin_unsubscribed' );
+	// Older integrations may still call this helper. Consent now lives only on the subscriber record.
 }
-add_action( 'noptin_subscriber_status_set_to_subscribed', 'sync_user_on_noptin_subscription_status_change' );
-add_action( 'noptin_subscriber_status_set_to_unsubscribed', 'sync_user_on_noptin_subscription_status_change' );
 
 /**
  * Empties the subscriber cache.

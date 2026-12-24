@@ -1797,20 +1797,9 @@ function noptin_get_user_logged_in_status() {
  * @return bool
  */
 function noptin_is_wp_user_unsubscribed( $user_id ) {
-
 	$user = get_user_by( 'ID', $user_id );
 
-	if ( $user ) {
-		$subscriber = noptin_get_subscriber( $user->user_email );
-
-		if ( ! $subscriber->is_active() ) {
-			return false;
-		}
-
-		return 'unsubscribed' === get_user_meta( $user_id, 'noptin_unsubscribed', true );
-	}
-
-	return false;
+	return $user ? noptin_is_email_unsubscribed( $user->user_email ) : false;
 }
 
 /**
@@ -1827,16 +1816,7 @@ function noptin_is_email_unsubscribed( $email ) {
 		return false;
 	}
 
-	// Fetch user by email.
-	$user = get_user_by( 'email', $email );
-
-	// If the user is unsubscribed, abort.
-	$to_check = array( 'unsubscribed', 'yes', 'true', '1', 'checked', 'on' );
-	if ( $user && in_array( get_user_meta( $user->ID, 'noptin_unsubscribed', true ), $to_check, true ) ) {
-		return true;
-	}
-
-	// Fetch subscriber by email.
+	// Subscriber consent is authoritative; account meta can outlive an email change or resubscription.
 	$subscriber = noptin_get_subscriber( $email );
 
 	// If the subscriber is unsubscribed, abort.

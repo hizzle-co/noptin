@@ -57,7 +57,7 @@ class Test_Support_Export extends Noptin_Regression_Test_Case {
 		$this->assertSame( '[redacted]', $address['subscribers'][0]['meta']['api_key'] );
 		$this->assertSame( 'yes', $address['users'][0]['noptin_unsubscribed'] );
 		$this->assertTrue( $address['users'][0]['unsubscribe_meta_exists'] );
-		$this->assertTrue( $address['is_email_unsubscribed'] );
+		$this->assertFalse( $address['is_email_unsubscribed'] );
 		$send_rows = array_values( array_filter( $address['email_logs'], static function ( $row ) { return 'send' === $row['activity']; } ) );
 		$this->assertCount( 1, $send_rows );
 		$this->assertSame( '0', (string) $send_rows[0]['activity_info'] );
