@@ -141,6 +141,7 @@ class Main {
 
 		// Display notices.
 		add_action( 'admin_notices', array( __CLASS__, 'show_notices' ) );
+		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'add_navigation_theme' ), 20 );
 
 		add_action( 'noptin_admin_reset_data', array( $this, 'reset_data' ) );
 
@@ -154,6 +155,14 @@ class Main {
 		 * @param array $this The admin instance
 		 */
 		do_action( 'noptin_after_admin_init_hooks', $this );
+	}
+
+	/** Applies Noptin's colors to shared navigation bars on its admin screens. */
+	public static function add_navigation_theme() {
+		wp_add_inline_style(
+			'hizzlewp-components',
+			':is(#noptin-field-manager-app, .noptin-campaign-list, .noptin-settings) .hizzlewp-navigation-bar { --hizzle-navigation-accent: #a01442; --hizzle-navigation-accent-background: #fff0f5; }'
+		);
 	}
 
 	/**

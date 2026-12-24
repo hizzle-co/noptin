@@ -15,7 +15,8 @@
 		'wp-i18n',
 		'wp-notices',
 		'wp-preferences',
+		'wp-primitives',
 		'wp-url'
 	),
-	'version' => '7ab842ab77a628dc0961'
+	'version' => '51e2a124674c70e43636'
 );
