@@ -21,9 +21,11 @@ class Test_Subscriber_Dashboard_Action extends Noptin_Regression_Test_Case {
 			$this->assertSame( 200, $response->get_status() );
 			$actions = array_column( $response->get_data()['hizzlewp_actions'], null, 'id' );
 			$this->assertArrayHasKey( 'manage_preferences_url', $actions );
+			$this->assertArrayHasKey( 'view_activity_dashboard', $actions );
 			$action = $actions['view_activity_dashboard'];
 			$this->assertSame( 'View activity dashboard', $action['text'] );
-			$this->assertTrue( $action['isPrimary'] );
+			// A missing optional flag keeps this link in the actions menu.
+			$this->assertFalse( $action['isPrimary'] ?? false );
 			$this->assertSame( 'chart-area', $action['icon'] );
 			$this->assertStringContainsString( '%2B', $action['href'] );
 			parse_str( wp_parse_url( $action['href'], PHP_URL_QUERY ), $query );
