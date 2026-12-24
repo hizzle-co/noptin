@@ -177,7 +177,9 @@ class Templates {
 			$template = json_decode( wp_json_encode( $template ), true );
 		}
 
-		$props['content_visual'] = str_ireplace( array( '{{DEFAULT_FOOTER_TEXT}}', '{{FOOTER_TEXT}}' ), get_noptin_footer_text(), $template['content'] );
+		$props['content_visual'] = 'email_template' === $edited_campaign->type
+			? $template['content']
+			: noptin_resolve_email_footer( $template['content'] );
 
 		return array_merge(
 			$props,

@@ -1229,11 +1229,7 @@ class REST extends \WP_REST_Posts_Controller {
 
 		return rest_ensure_response(
 			array(
-				'content' => str_ireplace(
-					array( '{{DEFAULT_FOOTER_TEXT}}', '{{FOOTER_TEXT}}' ),
-					get_noptin_footer_text(),
-					$template_data['content']
-				),
+				'content' => $template_data['content'],
 				'options' => isset( $template_data['options'] ) ? $template_data['options'] : array(),
 			)
 		);
@@ -1242,11 +1238,11 @@ class REST extends \WP_REST_Posts_Controller {
 	protected function prepare_item_for_database( $request ) {
 		$data = parent::prepare_item_for_database( $request );
 
-		if ( ! is_wp_error( $data ) && isset( $data->post_content ) && false !== strpos( $data->post_content, '{{DEFAULT_FOOTER_TEXT}}' ) ) {
-			$data->post_content = str_replace( '{{DEFAULT_FOOTER_TEXT}}', get_default_noptin_footer_text(), $data->post_content );
+		if ( is_wp_error( $data ) ) {
+			return $data;
 		}
 
-		if ( ! is_wp_error( $data ) && $this->is_email_template_request( $request, $data ) ) {
+		if ( $this->is_email_template_request( $request, $data ) ) {
 			$post_id        = (int) $request->get_param( 'id' );
 			$requested_slug = isset( $data->post_name ) ? $data->post_name : '';
 
@@ -1262,6 +1258,8 @@ class REST extends \WP_REST_Posts_Controller {
 				$requested_slug,
 				$post_id
 			);
+		} elseif ( isset( $data->post_content ) ) {
+			$data->post_content = noptin_resolve_email_footer( $data->post_content );
 		}
 
 		return $data;

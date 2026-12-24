@@ -129,8 +129,10 @@ abstract class Checkbox_Integration {
 	 * @since 1.2.6
 	 */
 	protected function get_hero_extra() {
+		// The add-on dialog shows the toggle directly, so its badges would duplicate that state.
 		return array(
 			array(
+				'show_in_addon_dialog' => false,
 				'conditions' => array(
 					array(
 						'key'   => $this->get_enable_integration_option_name(),
@@ -145,6 +147,7 @@ abstract class Checkbox_Integration {
 				),
 			),
 			array(
+				'show_in_addon_dialog' => false,
 				'conditions' => array(
 					array(
 						'key'   => $this->get_enable_integration_option_name(),

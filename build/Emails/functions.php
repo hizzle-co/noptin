@@ -470,6 +470,22 @@ function get_noptin_footer_text() {
 }
 
 /**
+ * Inserts the site's configured footer into email content.
+ *
+ * @param string $content Email content that may contain a footer placeholder.
+ * @return string
+ */
+function noptin_resolve_email_footer( $content ) {
+	return preg_replace_callback(
+		'/\{\{(?:DEFAULT_)?FOOTER_TEXT\}\}/i',
+		static function () {
+			return get_noptin_footer_text();
+		},
+		$content
+	);
+}
+
+/**
  * Returns the default footer text.
  *
  * @since 1.7.0
