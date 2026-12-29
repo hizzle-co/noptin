@@ -70,6 +70,92 @@ class Templates {
 	}
 
 	/**
+	 * Resolve the preview color from Brand Info, then the site's own palette.
+	 *
+	 * @return string Empty when the preview should use the default email color.
+	 */
+	private static function preview_color() {
+		$color = get_noptin_option( 'brand_color' );
+		if ( is_string( $color ) && sanitize_hex_color( trim( $color ) ) ) {
+			return trim( $color );
+		}
+
+		// WordPress has no single brand color. Avoid picking an arbitrary core swatch.
+		$palettes = wp_get_global_settings( array( 'color', 'palette' ) );
+		foreach ( array( 'custom', 'theme' ) as $origin ) {
+			$colors = wp_list_pluck( $palettes[ $origin ] ?? array(), 'color', 'slug' );
+			foreach ( array( 'brand', 'primary', 'accent', 'accent-1' ) as $slug ) {
+				if ( isset( $colors[ $slug ] ) && is_string( $colors[ $slug ] ) && sanitize_hex_color( $colors[ $slug ] ) ) {
+					return $colors[ $slug ];
+				}
+			}
+		}
+
+		return '';
+	}
+
+	/**
+	 * Preview the configured footer without creating a subscriber or live unsubscribe link.
+	 *
+	 * @param string $company Company or site name.
+	 * @return string
+	 */
+	private static function preview_footer( $company ) {
+		$footer = get_noptin_footer_text();
+		if ( ! is_string( $footer ) || '' === trim( $footer ) ) {
+			$footer = get_default_noptin_footer_text();
+		}
+
+		// Keep visible text and line breaks. Render it as plain text in the admin preview.
+		$footer = preg_replace( '#<br\s*/?>|</p>#i', "\n", $footer );
+		$footer = add_noptin_merge_tags(
+			wp_strip_all_tags( $footer ),
+			array(
+				'blog_name'        => get_bloginfo( 'name' ) ?: $company,
+				'blog_description' => get_bloginfo( 'description' ),
+				'noptin_company'   => $company,
+				'home_url'         => home_url(),
+				'year'             => wp_date( 'Y' ),
+				'noptin'           => 'Noptin',
+				'unsubscribe_url'  => __( 'Unsubscribe', 'newsletter-optin-box' ),
+			)
+		);
+
+		return html_entity_decode( trim( $footer ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+	}
+
+	/**
+	 * Resolve each Brand Info field independently, keeping a backup for failed logo requests.
+	 *
+	 * @return array
+	 */
+	private static function preview_branding() {
+		$domain  = wp_parse_url( home_url(), PHP_URL_HOST );
+		$company = get_noptin_option( 'company', '' );
+		$name    = is_string( $company ) ? trim( $company ) : '';
+		if ( '' === $name ) {
+			$name = trim( get_bloginfo( 'name' ) );
+		}
+
+		$logo    = get_noptin_option( 'logo_url', '' );
+		$logo_id = get_theme_mod( 'custom_logo' );
+		$logos   = array(
+			is_string( $logo ) ? esc_url_raw( trim( $logo ), array( 'https', 'http' ) ) : '',
+			$logo_id ? wp_get_attachment_image_url( $logo_id, 'medium' ) : false,
+		);
+
+		$name = '' === $name ? $domain : $name;
+
+		return array(
+			'name'   => html_entity_decode( $name, ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+			'logos'  => array_values( array_unique( array_filter( $logos ) ) ),
+			'icons'  => array_values( array_filter( array( get_site_icon_url( 96 ), noptin()->plugin_url . 'includes/assets/images/logo.png' ) ) ),
+			'color'  => self::preview_color(),
+			'footer' => self::preview_footer( $name ),
+		);
+	}
+
+	/**
 	 * Add templates.
 	 *
 	 * @param array $settings The settings.
@@ -79,6 +165,11 @@ class Templates {
 	public static function add_templates( $settings, $script ) {
 		if ( 'view-campaigns' !== $script && 'email-editor' !== $script ) {
 			return $settings;
+		}
+
+		// The campaign list can switch to Templates without a page load, even with AI or cloud templates disabled.
+		if ( 'view-campaigns' === $script ) {
+			$settings['template_branding'] = self::preview_branding();
 		}
 
 		$template_options = get_noptin_option( 'templates' );
