@@ -449,6 +449,14 @@ class Main {
 				'plural_label'       => __( 'Newsletters', 'newsletter-optin-box' ),
 				'new_campaign_label' => __( 'New Campaign', 'newsletter-optin-box' ),
 				'click_to_add_first' => __( 'Click the button below to send your first newsletter campaign', 'newsletter-optin-box' ),
+				'empty_state'        => array(
+					'title'       => __( 'Write your first newsletter', 'newsletter-optin-box' ),
+					'description' => __( 'Choose a template, add your news and preview the email. You can save a draft before deciding when to send.', 'newsletter-optin-box' ),
+					'link'        => array(
+						'label' => __( 'Review your subscribers', 'newsletter-optin-box' ),
+						'url'   => admin_url( 'admin.php?page=noptin-subscribers' ),
+					),
+				),
 				'defaults'           => array(
 					'name' => sprintf(
 						// Translators: %s is the current date.
@@ -472,6 +480,21 @@ class Main {
 				'plural_label'       => __( 'Automated Emails', 'newsletter-optin-box' ),
 				'new_campaign_label' => __( 'New Automated Email', 'newsletter-optin-box' ),
 				'click_to_add_first' => __( 'Click the button below to set-up your first automated email', 'newsletter-optin-box' ),
+				'empty_state'        => array(
+					'free_only'   => true,
+					'title'       => __( 'Send new blog posts automatically', 'newsletter-optin-box' ),
+					'description' => __( 'Notify subscribers when you publish a blog post or send a digest of recent posts for free.', 'newsletter-optin-box' ),
+					'upgrade'     => __( 'Premium also lets you send a welcome email when someone subscribes.', 'newsletter-optin-box' ),
+					'link'        => array(
+						'label'    => __( 'Compare Premium plans', 'newsletter-optin-box' ),
+						'url'      => 'https://noptin.com/pricing/',
+						'external' => true,
+						'utm'      => array(
+							'utm_campaign' => 'automated-emails',
+							'utm_medium'   => 'Automated Emails',
+						),
+					),
+				),
 				'supports_timing'    => true,
 				'supports_sub_types' => true,
 				'ai'                 => array(
@@ -498,7 +521,7 @@ class Main {
 					'label'        => __( 'Sequence / Course', 'newsletter-optin-box' ),
 					'plural_label' => __( 'Sequences / Courses', 'newsletter-optin-box' ),
 					'icon'         => 'clock',
-					'upsell'       => __( 'Set-up a series of emails to be sent at specific intervals one after another. Usefull for courses, welcome series, etc.', 'newsletter-optin-box' ),
+					'upsell'       => __( 'Create an email course or welcome series. Choose how long to wait between emails.', 'newsletter-optin-box' ),
 					'ai'           => array(
 						'context' => 'sequence',
 					),

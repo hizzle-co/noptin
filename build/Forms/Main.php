@@ -289,8 +289,17 @@ class Main {
 			return;
 		}
 
+		self::get_default_form()->save();
+	}
+
+	/**
+	 * Build the installation sample using the current form defaults.
+	 *
+	 * @return Form
+	 */
+	public static function get_default_form() {
 		$default_form = include plugin_dir_path( __FILE__ ) . 'Admin/default-form.php';
-		$new_form     = new Form(
+		return new Form(
 			array_merge(
 				array(
 					'optinName' => __( 'Newsletter Subscription Form', 'newsletter-optin-box' ),
@@ -298,8 +307,6 @@ class Main {
 				$default_form
 			)
 		);
-
-		$new_form->save();
 	}
 
 	/**

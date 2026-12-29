@@ -82,6 +82,11 @@ class Type {
 	public $click_to_add_first;
 
 	/**
+	 * @var array|null First-campaign guidance. Set free_only to show the legacy prompt on licensed sites.
+	 */
+	public $empty_state;
+
+	/**
 	 * @var string Icon
 	 */
 	public $icon = 'email';

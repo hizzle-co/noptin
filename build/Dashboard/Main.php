@@ -230,6 +230,8 @@ class Main {
 
 		// Snapshot operational notices only where they are displayed, independently of report filters.
 		if ( empty( $data['email'] ) && empty( $data['campaign']['id'] ) && ! $activity ) {
+			$data['welcome'] = ! in_array( true, array_column( $data['config']['connections'], 'isConnected' ), true ) && self::is_starter_site();
+
 			$attention = Automation_Attention::get();
 			if ( is_wp_error( $attention ) ) {
 				$data['automation_attention_error'] = $attention->get_error_message();
@@ -238,7 +240,10 @@ class Main {
 			}
 		}
 
-		Preload::load( $data );
+		// The report components fetch their data on mount if the user dismisses the welcome screen.
+		if ( empty( $data['welcome'] ) ) {
+			Preload::load( $data );
+		}
 
 		// Localize the script.
 		wp_add_inline_script(
@@ -256,6 +261,48 @@ class Main {
 			array( 'wp-components' ),
 			$config['version']
 		);
+	}
+
+	/**
+	 * Check site-wide progress independently of the selected reporting period.
+	 *
+	 * @return bool
+	 */
+	public static function is_starter_site() {
+		global $wpdb;
+
+		// Stop at two rows, including inactive subscribers. Never send their addresses to the browser.
+		$emails = $wpdb->get_col( "SELECT email FROM {$wpdb->prefix}noptin_subscribers LIMIT 2" );
+		if ( $wpdb->last_error || count( $emails ) > 1 || ( $emails && 0 !== strcasecmp( $emails[0], get_option( 'admin_email' ) ) ) ) {
+			return false;
+		}
+
+		$posts = $wpdb->get_results(
+			"SELECT ID, post_type FROM {$wpdb->posts}
+			WHERE post_type IN ('noptin-campaign', 'noptin-form')
+			AND post_status NOT IN ('trash', 'auto-draft') LIMIT 2"
+		);
+		if ( $wpdb->last_error || count( $posts ) > 1 ) {
+			return false;
+		}
+		if ( $posts && 'noptin-form' !== $posts[0]->post_type ) {
+			return false;
+		}
+
+		// A saved workflow is progress even if it never sends an email.
+		$rules = noptin_get_automation_rules( array( 'per_page' => 1 ) );
+		if ( is_wp_error( $rules ) || ! empty( $rules ) ) {
+			return false;
+		}
+		if ( ! $posts ) {
+			return true;
+		}
+
+		// Older installs have no sample marker. Normalize both forms to account for fields added during setup.
+		$form   = ( new \Hizzle\Noptin\Forms\Form( $posts[0]->ID ) )->get_all_data();
+		$sample = \Hizzle\Noptin\Forms\Main::get_default_form()->get_all_data();
+		unset( $form['id'], $sample['id'] );
+		return $form === $sample;
 	}
 
 	/**

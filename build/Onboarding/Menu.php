@@ -170,6 +170,17 @@ class Menu {
 			true
 		);
 
+		// Treat www as a site alias, but keep other subdomains distinct.
+		$site_host    = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
+		$domain       = preg_replace( '/^www\./', '', $site_host );
+		$admin_email  = get_option( 'admin_email' );
+		$admin_domain = strtolower( substr( strrchr( $admin_email, '@' ), 1 ) );
+		$from_email   = 'newsletter@' . $domain;
+
+		if ( is_email( $admin_email ) && in_array( $admin_domain, array( $site_host, $domain ), true ) ) {
+			$from_email = $admin_email;
+		}
+
 		// Get license info.
 		$current_user = wp_get_current_user();
 		$catalog      = \Hizzle\Noptin\Extensions\Catalog::config();
@@ -188,11 +199,12 @@ class Menu {
 					'section'     => 'emails',
 					'type'        => 'email',
 					'label'       => __( '"From" Email', 'newsletter-optin-box' ),
+					'default'     => is_email( $from_email ) && ! filter_var( $domain, FILTER_VALIDATE_IP ) ? $from_email : '',
 					'description' => sprintf(
 						'%s <a href="%s" target="_blank" rel="noopener noreferrer">%s</a>',
 						sprintf(
 							'Use an email address on your own domain, such as newsletter@%s, to help improve deliverability. Avoid personal addresses such as @gmail.com or @yahoo.com, and authenticate your domain with your sending service.',
-							wp_parse_url( home_url(), PHP_URL_HOST )
+							$domain
 						),
 						esc_url( noptin_get_upsell_url( 'https://noptin.com/email-deliverability/', 'email-deliverability', 'setup-wizard' ) ),
 						__( 'Learn about email deliverability', 'newsletter-optin-box' )
@@ -213,7 +225,7 @@ class Menu {
 					'section' => 'emails',
 					'type'    => 'email',
 					'label'   => __( '"Reply-to" Email', 'newsletter-optin-box' ),
-					'default' => get_option( 'admin_email' ),
+					'default' => $admin_email,
 					'tooltip' => __( 'Where should subscribers reply to in case they need to get in touch with you?', 'newsletter-optin-box' ),
 				),
 				'sending_frequency' => array(
