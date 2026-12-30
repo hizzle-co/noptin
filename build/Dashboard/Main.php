@@ -230,7 +230,11 @@ class Main {
 
 		// Snapshot operational notices only where they are displayed, independently of report filters.
 		if ( empty( $data['email'] ) && empty( $data['campaign']['id'] ) && ! $activity ) {
-			$data['welcome'] = ! in_array( true, array_column( $data['config']['connections'], 'isConnected' ), true ) && self::is_starter_site();
+			$data['welcome'] = self::is_starter_site();
+
+			if ( $data['welcome'] ) {
+				$data['recent_work'] = self::get_recent_work();
+			}
 
 			$attention = Automation_Attention::get();
 			if ( is_wp_error( $attention ) ) {
@@ -264,6 +268,146 @@ class Main {
 	}
 
 	/**
+	 * Keep the next scheduled send and recent work visible even when one state has many campaigns.
+	 * Only expose editable, top-level emails, never recipients, message bodies or child sends.
+	 *
+	 * @return array
+	 */
+	public static function get_welcome_campaigns() {
+		$items  = array();
+		$groups = array(
+			'draft'  => array( 'draft', array( 'newsletter', 'automation' ) ),
+			'future' => array( 'future', array( 'newsletter', 'automation' ) ),
+			'active' => array( 'publish', array( 'automation' ) ),
+			'review' => array( 'publish', array( 'newsletter' ) ),
+		);
+		foreach ( $groups as $state => list( $status, $types ) ) {
+			$posts = get_posts(
+				array(
+					'post_type'              => 'noptin-campaign',
+					'post_parent'            => 0,
+					'post_status'            => $status,
+					'posts_per_page'         => 2,
+					'orderby'                => 'future' === $status ? 'date' : 'modified',
+					'order'                  => 'future' === $status ? 'ASC' : 'DESC',
+					'update_post_term_cache' => false,
+					'meta_query'             => array(
+						array(
+							'key'     => 'campaign_type',
+							'value'   => $types,
+							'compare' => 'IN',
+						),
+					),
+				)
+			);
+
+			foreach ( $posts as $post ) {
+				// Loading an Email by ID can publish overdue campaigns or migrate legacy content.
+				// This preview must never start delivery or modify records on a dashboard visit.
+				$slug = get_post_meta( $post->ID, 'campaign_type', true );
+				$type = \Hizzle\Noptin\Emails\Main::get_email_type( $slug );
+				if ( ! $type || ! current_user_can( 'edit_post', $post->ID ) || ! current_user_can_manage_noptin_campaign_type( $slug ) ) {
+					continue;
+				}
+				$name   = $post->post_title;
+				$detail = '';
+				if ( '' === $name ) {
+					$data = get_post_meta( $post->ID, 'campaign_data', true );
+					$name = $data['subject'] ?? '';
+				}
+				if ( 'future' === $status ) {
+					$date   = get_post_datetime( $post, 'date', 'gmt' );
+					$detail = $date ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) . ' T', $date->getTimestamp() ) : '';
+				} elseif ( 'active' === $state ) {
+					$trigger = get_post_meta( $post->ID, 'automation_type', true );
+					$detail  = $type->get_sub_type( $trigger )['label'] ?? '';
+				}
+
+				$items[] = array(
+					'id'       => $post->ID,
+					'modified' => (int) get_post_timestamp( $post, 'modified' ),
+					'state'    => $state,
+					'name'     => is_string( $name ) ? $name : '',
+					'detail'   => $detail,
+					'edit_url' => add_query_arg( 'noptin_campaign', $post->ID, $type->get_add_url() ),
+				);
+			}
+		}
+		return $items;
+	}
+
+	/**
+	 * Return editable work in modification order. Connected services come from the live catalog.
+	 *
+	 * @return array
+	 */
+	public static function get_recent_work() {
+		$items  = self::get_welcome_campaigns();
+		$forms  = get_posts(
+			array(
+				'post_type'              => 'noptin-form',
+				'post_status'            => 'publish',
+				'orderby'                => 'modified',
+				'posts_per_page'         => 3, // Allow for the installation sample.
+				'update_post_term_cache' => false,
+			)
+		);
+		$sample = \Hizzle\Noptin\Forms\Main::get_default_form()->get_all_data();
+		unset( $sample['id'] );
+		$count = 0;
+		foreach ( $forms as $post ) {
+			$url = get_edit_post_link( $post->ID, 'raw' );
+			if ( ! $url ) {
+				continue;
+			}
+			// Older installs have no sample marker. Keep customized copies discoverable.
+			$form = ( new \Hizzle\Noptin\Forms\Form( $post->ID ) )->get_all_data();
+			unset( $form['id'] );
+			if ( $form === $sample ) {
+				continue;
+			}
+			$items[] = array(
+				'id'       => $post->ID,
+				'state'    => 'form',
+				'name'     => $post->post_title,
+				'edit_url' => $url,
+				'modified' => (int) get_post_timestamp( $post, 'modified' ),
+			);
+			if ( ++$count >= 2 ) {
+				break;
+			}
+		}
+
+		if ( current_user_can( get_noptin_collection_capability( 'automation_rules' ) ) ) {
+			// Email-backed rules already appear as automated campaigns. Child steps have no editor of their own.
+			$rules = noptin_get_automation_rules(
+				array(
+					'parent_id'     => 0,
+					'action_id_not' => 'email',
+					'status'        => true,
+					'orderby'       => 'updated_at',
+					'order'         => 'DESC',
+					'per_page'      => 2,
+				)
+			);
+			if ( ! is_wp_error( $rules ) ) {
+				foreach ( $rules as $rule ) {
+					$date    = $rule->get_updated_at() ?: $rule->get_created_at();
+					$items[] = array(
+						'id'       => $rule->get_id(),
+						'state'    => 'workflow',
+						'name'     => $rule->get_formatted_workflow_name(),
+						'edit_url' => $rule->get_edit_url(),
+						'modified' => $date ? $date->getTimestamp() : 0,
+					);
+				}
+			}
+		}
+
+		return wp_list_sort( $items, 'modified', 'DESC' );
+	}
+
+	/**
 	 * Check site-wide progress independently of the selected reporting period.
 	 *
 	 * @return bool
@@ -277,32 +421,25 @@ class Main {
 			return false;
 		}
 
-		$posts = $wpdb->get_results(
-			"SELECT ID, post_type FROM {$wpdb->posts}
-			WHERE post_type IN ('noptin-campaign', 'noptin-form')
-			AND post_status NOT IN ('trash', 'auto-draft') LIMIT 2"
+		// Counters survive log retention. Logs also cover campaigns whose post was deleted.
+		$sent = $wpdb->get_var(
+			"SELECT 1 FROM {$wpdb->postmeta} m
+			INNER JOIN {$wpdb->posts} p ON p.ID = m.post_id
+			WHERE m.meta_key = '_noptin_sends' AND m.meta_value > 0 AND p.post_type = 'noptin-campaign' LIMIT 1"
 		);
-		if ( $wpdb->last_error || count( $posts ) > 1 ) {
-			return false;
-		}
-		if ( $posts && 'noptin-form' !== $posts[0]->post_type ) {
+		if ( $wpdb->last_error || $sent ) {
 			return false;
 		}
 
-		// A saved workflow is progress even if it never sends an email.
-		$rules = noptin_get_automation_rules( array( 'per_page' => 1 ) );
-		if ( is_wp_error( $rules ) || ! empty( $rules ) ) {
+		$sent = $wpdb->get_var(
+			"SELECT 1 FROM {$wpdb->prefix}noptin_email_logs
+			WHERE campaign_id > 0 AND activity = 'send' AND activity_info = '1' LIMIT 1"
+		);
+		if ( $wpdb->last_error || $sent ) {
 			return false;
 		}
-		if ( ! $posts ) {
-			return true;
-		}
 
-		// Older installs have no sample marker. Normalize both forms to account for fields added during setup.
-		$form   = ( new \Hizzle\Noptin\Forms\Form( $posts[0]->ID ) )->get_all_data();
-		$sample = \Hizzle\Noptin\Forms\Main::get_default_form()->get_all_data();
-		unset( $form['id'], $sample['id'] );
-		return $form === $sample;
+		return true;
 	}
 
 	/**
