@@ -141,9 +141,7 @@ class Test_Subscriber_Growth_Reports extends Noptin_Regression_Test_Case {
 		$email = wp_generate_uuid4() . '@example.test';
 		$id = add_noptin_subscriber( array( 'email' => $email, 'status' => 'subscribed' ) );
 		$this->assertTrue( is_numeric( $id ) );
-		global $wpdb;
-		// Datastore cleanup can TRUNCATE an empty log table and commit the test subscriber.
-		$wpdb->delete( $wpdb->prefix . 'noptin_email_logs', array( 'email' => $email ) );
+		noptin()->db()->delete_where( array( 'email' => $email ), 'email_logs' );
 		foreach ( array(
 			array( 'subscriber_activated', '2026-12-01 00:00:00' ),
 			array( 'subscriber_deactivated', '2026-12-02 12:00:00' ),

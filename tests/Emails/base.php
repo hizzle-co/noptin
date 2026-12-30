@@ -37,7 +37,7 @@ abstract class Noptin_Emails_Test_Case extends WP_UnitTestCase {
 		delete_option( Main::LOCK_KEY );
 
 		// Whole-queue tests need empty inventories, even when earlier fixtures committed rows.
-		// DELETE preserves the test transaction, unlike datastore cleanup with TRUNCATE.
+		// Direct SQL avoids running per-record deletion hooks during fixture setup.
 		global $wpdb;
 		$wpdb->query( "DELETE FROM {$wpdb->prefix}noptin_subscribers" );
 		$wpdb->query( "DELETE FROM {$wpdb->prefix}noptin_email_logs" );
@@ -60,7 +60,7 @@ abstract class Noptin_Emails_Test_Case extends WP_UnitTestCase {
 
 		// Clear subscribers.
 		global $wpdb;
-		// DELETE preserves WordPress's rollback; datastore cleanup can TRUNCATE and commit.
+		// Keep teardown independent of subscriber deletion hooks.
 		$wpdb->query( "DELETE FROM {$wpdb->prefix}noptin_subscribers" );
 
 		// Clear email logs.

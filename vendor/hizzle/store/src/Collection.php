@@ -1448,27 +1448,11 @@ class Collection {
 	 * @return int|false — The number of rows updated, or false on error.
 	 */
 	public function delete_where( $where ) {
-		global $wpdb;
-
-		// Fetch matching records.
+		// Per-record deletion handles metadata and hooks. A final TRUNCATE would commit
+		// the caller's transaction and could erase concurrently inserted records.
 		$query = $this->query( $where );
-
-		// Delete each record individually.
 		foreach ( $query->get_results() as $record ) {
 			$record->delete();
-		}
-
-		// Truncase the tables if there are no more records.
-		$main_table = esc_sql( $this->get_db_table_name() );
-		$has_record = $wpdb->get_var( "SELECT id FROM $main_table LIMIT 1" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-
-		if ( ! $has_record ) {
-			$wpdb->query( "TRUNCATE TABLE $main_table" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-
-			if ( $this->create_meta_table() ) {
-				$meta_table = $this->get_meta_table_name();
-				$wpdb->query( "TRUNCATE TABLE $meta_table" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			}
 		}
 
 		return true;

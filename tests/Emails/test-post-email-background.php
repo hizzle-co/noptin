@@ -42,9 +42,7 @@ class Test_Post_Email_Background extends Noptin_Regression_Test_Case {
 	/** Prepare an isolated transport and hold delivery until queue assertions finish. */
 	public function set_up() {
 		parent::set_up();
-		// Use DELETE rather than delete_all(), whose TRUNCATE commits the WordPress
-		// test transaction and leaks campaign fixtures into later cases. The request-local
-		// duplicate cache must not retain jobs or reused post IDs from earlier cases.
+		// Clear cached jobs and post IDs from earlier tests.
 		global $wpdb;
 		// Programmatic/REST campaign fixtures are not owned by the post factory.
 		// Remove their queue entries explicitly before exercising the next campaign.
