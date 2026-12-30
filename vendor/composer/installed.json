@@ -53,23 +53,24 @@
         },
         {
             "name": "hizzle/wp",
-            "version": "1.6.2",
-            "version_normalized": "1.6.2.0",
+            "version": "1.6.3",
+            "version_normalized": "1.6.3.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/hizzle-co/hizzle.git",
-                "reference": "6b2e109ebf75420bc59bf77205e9cbb2b6bf9032"
+                "reference": "6cc9314a8d35e68ce0cd6b898e82a10458640e2e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/hizzle-co/hizzle/zipball/6b2e109ebf75420bc59bf77205e9cbb2b6bf9032",
-                "reference": "6b2e109ebf75420bc59bf77205e9cbb2b6bf9032",
+                "url": "https://api.github.com/repos/hizzle-co/hizzle/zipball/6cc9314a8d35e68ce0cd6b898e82a10458640e2e",
+                "reference": "6cc9314a8d35e68ce0cd6b898e82a10458640e2e",
                 "shasum": ""
             },
             "require": {
                 "php": ">=5.3.0"
             },
-            "time": "2026-12-24T05:53:36+00:00",
+            "time": "2026-12-30T07:39:53+00:00",
+            "published-time": "2026-12-30T07:40:15+00:00",
             "type": "library",
             "installation-source": "dist",
             "autoload": {
@@ -98,7 +99,7 @@
             ],
             "support": {
                 "issues": "https://github.com/hizzle-co/hizzle/issues",
-                "source": "https://github.com/hizzle-co/hizzle/tree/v1.6.2"
+                "source": "https://github.com/hizzle-co/hizzle/tree/v1.6.3"
             },
             "install-path": "../hizzle/wp"
         },
