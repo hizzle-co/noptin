@@ -15,5 +15,5 @@
 		'wp-primitives',
 		'wp-viewport'
 	),
-	'version' => 'f1e59e7833a1f81de8d9'
+	'version' => '255f6e2e6a46fc2fe442'
 );
