@@ -16,6 +16,12 @@ class Test_Dashboard_Preload extends Noptin_Regression_Test_Case {
 		$logs::create( 'click', $id, $email, 'https://example.test/second' );
 		$data = array( 'email' => array( 'address' => $email ) );
 		$scripts = $GLOBALS['wp_scripts'];
+		// The browser poll runs pending jobs and can TRUNCATE the task table,
+		// committing these fixtures. Keep the chart REST requests real.
+		$skip_poll = static function ( $result, $server, $request ) {
+			return '/wp/v2/noptin-campaign/browser' === $request->get_route() ? new WP_REST_Response( array() ) : $result;
+		};
+		add_filter( 'rest_pre_dispatch', $skip_poll, 10, 3 );
 		try {
 			$GLOBALS['wp_scripts'] = new WP_Scripts();
 			wp_register_script( 'wp-api-fetch', false );
@@ -48,6 +54,7 @@ class Test_Dashboard_Preload extends Noptin_Regression_Test_Case {
 			$this->assertTrue( $found_clicks, 'Click chart data must be preloaded.' );
 			$this->assertTrue( $found_sends, 'Successful send results must be preloaded.' );
 		} finally {
+			remove_filter( 'rest_pre_dispatch', $skip_poll );
 			$GLOBALS['wp_scripts'] = $scripts;
 		}
 	}
