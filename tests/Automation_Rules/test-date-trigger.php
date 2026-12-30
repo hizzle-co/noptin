@@ -200,54 +200,48 @@ class Test_Date_Trigger extends WP_UnitTestCase {
 		);
 	}
 
-	public function test_monthly_rule_schedules_later_today_when_month_day_is_upcoming() {
-		$this->use_fixed_midday_timezone();
+	/**
+	 * Save a real monthly rule with only the Date trigger's clock fixed.
+	 *
+	 * @param string $time Site-local time of day.
+	 * @return int|false Scheduled Unix timestamp.
+	 */
+	private function schedule_monthly_rule_at_fixed_noon( $time ) {
+		update_option( 'timezone_string', 'Asia/Kathmandu' );
+		$now = new \DateTimeImmutable( '2031-12-29 12:00:00', wp_timezone() );
 
-		$now      = $this->local_wall_timestamp();
-		$run_time = gmdate( 'H:i', $now + HOUR_IN_SECONDS );
-		$day      = (string) gmdate( 'j', $now );
+		// Keep the normal rule-save hooks without registering a second set.
+		$trigger = $this->getMockBuilder( Date::class )
+			->disableOriginalConstructor()
+			->onlyMethods( array( 'get_current_datetime' ) )
+			->getMock();
+		$trigger->method( 'get_current_datetime' )->willReturn( $now );
 
-		if ( (int) $day > 29 ) {
-			$this->markTestSkipped( 'Monthly date trigger settings only expose days 1-29.' );
+		$original = Triggers_Main::get( 'date' );
+		Triggers_Main::$triggers['date'] = $trigger;
+		try {
+			return $this->scheduled_timestamp_for_rule(
+				array(
+					'frequency' => 'monthly',
+					'date'      => '29',
+					'time'      => $time,
+				)
+			);
+		} finally {
+			Triggers_Main::$triggers['date'] = $original;
 		}
-
-		$scheduled = $this->scheduled_timestamp_for_rule(
-			array(
-				'frequency' => 'monthly',
-				'date'      => $day,
-				'time'      => $run_time,
-			)
-		);
-
-		$this->assertSame(
-			$this->expected_scheduled_timestamp( gmdate( 'Y-m-d', $now ) . " $run_time:00" ),
-			$scheduled
-		);
 	}
 
+	/** A time after noon still belongs to the current day. */
+	public function test_monthly_rule_schedules_later_today_when_month_day_is_upcoming() {
+		$scheduled = $this->schedule_monthly_rule_at_fixed_noon( '13:00' );
+		$this->assertSame( $this->expected_scheduled_timestamp( '2031-12-29 13:00:00' ), $scheduled );
+	}
+
+	/** A time before noon rolls forward to January 29 of the next year. */
 	public function test_monthly_rule_schedules_next_month_when_month_day_time_has_passed() {
-		$this->use_fixed_midday_timezone();
-
-		$now      = $this->local_wall_timestamp();
-		$run_time = gmdate( 'H:i', $now - HOUR_IN_SECONDS );
-		$day      = (int) gmdate( 'j', $now );
-
-		if ( $day > 29 ) {
-			$this->markTestSkipped( 'Monthly date trigger settings only expose days 1-29.' );
-		}
-
-		$scheduled = $this->scheduled_timestamp_for_rule(
-			array(
-				'frequency' => 'monthly',
-				'date'      => (string) $day,
-				'time'      => $run_time,
-			)
-		);
-
-		$this->assertSame(
-			$this->expected_scheduled_timestamp( $this->next_month_date( $day, $run_time ) ),
-			$scheduled
-		);
+		$scheduled = $this->schedule_monthly_rule_at_fixed_noon( '11:00' );
+		$this->assertSame( $this->expected_scheduled_timestamp( '2032-01-29 11:00:00' ), $scheduled );
 	}
 
 	public function test_monthly_rule_schedules_configured_day_in_current_or_next_month() {

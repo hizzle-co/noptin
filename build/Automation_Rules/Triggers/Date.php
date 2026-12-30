@@ -472,16 +472,12 @@ class Date extends Trigger {
 	}
 
 	/**
-	 * Returns the current site-local wall-clock time as a timestamp-like value.
+	 * Read the current instant in the site's timezone.
 	 *
-	 * This is not a Unix timestamp for the current instant. It encodes the site's
-	 * current date and time as UTC so it can be used with gmdate() and strtotime()
-	 * while calculating future local run dates.
-	 *
-	 * @return int
+	 * @return \DateTimeImmutable
 	 */
-	private static function current_local_wall_timestamp() {
-		return noptin_string_to_timestamp( current_datetime()->format( 'Y-m-d H:i:s' ) );
+	protected function get_current_datetime() {
+		return current_datetime();
 	}
 
 	/**
@@ -498,16 +494,6 @@ class Date extends Trigger {
 		}
 
 		return $date->getTimestamp();
-	}
-
-	/**
-	 * Checks whether a local wall-clock timestamp has passed.
-	 *
-	 * @param int $timestamp The local wall-clock timestamp.
-	 * @return bool
-	 */
-	private static function has_local_timestamp_passed( $timestamp ) {
-		return self::local_timestamp_to_gmt( $timestamp ) <= time();
 	}
 
 	/**
@@ -555,8 +541,12 @@ class Date extends Trigger {
 			$time = '07:00';
 		}
 
+		// Use the same instant for calendar arithmetic and elapsed-time checks,
+		// even when a calculation starts just before local midnight.
+		$now           = $this->get_current_datetime();
+		$now_gmt       = (int) $now->format( 'U' );
+		$current_local = noptin_string_to_timestamp( $now->format( 'Y-m-d H:i:s' ) );
 		$next_run      = false;
-		$current_local = self::current_local_wall_timestamp();
 
 		switch ( $frequency ) {
 			case 'daily':
@@ -565,7 +555,7 @@ class Date extends Trigger {
 				} else {
 					$next_run = noptin_string_to_timestamp( gmdate( 'Y-m-d', $current_local ) . " $time" );
 
-					if ( self::has_local_timestamp_passed( $next_run ) ) {
+					if ( self::local_timestamp_to_gmt( $next_run ) <= $now_gmt ) {
 						$next_run = noptin_string_to_timestamp( "+1 day $time", $current_local );
 					}
 				}
@@ -589,7 +579,7 @@ class Date extends Trigger {
 					$days_until  = ( $day - $current_day + 7 ) % 7;
 					$next_run    = noptin_string_to_timestamp( gmdate( 'Y-m-d', $current_local + ( $days_until * DAY_IN_SECONDS ) ) . " $time" );
 
-					if ( self::has_local_timestamp_passed( $next_run ) ) {
+					if ( self::local_timestamp_to_gmt( $next_run ) <= $now_gmt ) {
 						$next_run = noptin_string_to_timestamp( "next $day_name $time", $current_local );
 					}
 				}
@@ -609,7 +599,7 @@ class Date extends Trigger {
 				if ( $is_rescheduling && ! $last_checked_date ) {
 					$next_run = noptin_string_to_timestamp( "$next_year-$next_month-$candidate_date $time" );
 
-					if ( self::has_local_timestamp_passed( $next_run ) ) {
+					if ( self::local_timestamp_to_gmt( $next_run ) <= $now_gmt ) {
 						++$next_month;
 						if ( $next_month > 12 ) {
 							$next_month = 1;
@@ -651,7 +641,7 @@ class Date extends Trigger {
 
 				$next_run = self::get_yearly_run_timestamp( $run_year, $year_day, $time );
 
-				if ( ! $tries && self::has_local_timestamp_passed( $next_run ) ) {
+				if ( ! $tries && self::local_timestamp_to_gmt( $next_run ) <= $now_gmt ) {
 					++$run_year;
 					$next_run = self::get_yearly_run_timestamp( $run_year, $year_day, $time );
 				}
@@ -670,7 +660,7 @@ class Date extends Trigger {
 						$next_run_gmt = self::local_timestamp_to_gmt( $next_run );
 					}
 
-					if ( empty( $next_run ) || empty( $next_run_gmt ) || $next_run_gmt <= time() ) {
+					if ( empty( $next_run ) || empty( $next_run_gmt ) || $next_run_gmt <= $now_gmt ) {
 						$next_run = noptin_string_to_timestamp( "+$x_days days $time", $current_local );
 					}
 				}
