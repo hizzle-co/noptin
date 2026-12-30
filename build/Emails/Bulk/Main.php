@@ -180,11 +180,16 @@ class Main {
 
 	/**
 	 * Fires when the sending limit is reached.
+	 *
+	 * @return void|\WP_Error
 	 */
 	public static function on_sending_limit_reached() {
 		// Log the event and clear scheduled tasks to pause sending.
 		log_noptin_message( 'Email sending limit reached. Pausing sending until limit resets.' );
-		self::clear_scheduled_tasks();
+		$deleted = self::clear_scheduled_tasks();
+		if ( is_wp_error( $deleted ) ) {
+			return $deleted;
+		}
 
 		// Create a health check task to resume sending later.
 		$next_send_time = noptin_get_next_email_send_time();
@@ -227,7 +232,7 @@ class Main {
 				wp_clear_scheduled_hook( $hook );
 			}
 
-			$task_count = (int) \Hizzle\Noptin\Tasks\Main::query(
+			$task_count = \Hizzle\Noptin\Tasks\Main::query(
 				array(
 					'hook'   => $hook,
 					'status' => 'pending',
@@ -235,9 +240,17 @@ class Main {
 				'count'
 			);
 
-			// Collapse duplicates in one query instead of loading and deleting each task.
+			if ( is_wp_error( $task_count ) ) {
+				continue;
+			}
+			$task_count = (int) $task_count;
+
+			// Only replace a duplicate group after all its old tasks are gone.
 			if ( $task_count > 1 ) {
-				\Hizzle\Noptin\Tasks\Main::delete_scheduled_task( $hook, array(), -1 );
+				$deleted = \Hizzle\Noptin\Tasks\Main::delete_scheduled_task( $hook, array(), -1 );
+				if ( is_wp_error( $deleted ) ) {
+					continue;
+				}
 				$task_count = 0;
 			}
 
@@ -261,11 +274,19 @@ class Main {
 	}
 
 	/**
-	 * Clear scheduled tasks.
+	 * Clear both independent schedules even if one fails.
+	 *
+	 * @return true|\WP_Error
 	 */
 	public static function clear_scheduled_tasks() {
-		\Hizzle\Noptin\Tasks\Main::delete_scheduled_task( self::TASK_HOOK, array(), -1 );
-		\Hizzle\Noptin\Tasks\Main::delete_scheduled_task( self::HEALTH_CHECK_HOOK, array(), -1 );
+		$errors = new \WP_Error();
+		foreach ( array( self::TASK_HOOK, self::HEALTH_CHECK_HOOK ) as $hook ) {
+			$deleted = \Hizzle\Noptin\Tasks\Main::delete_scheduled_task( $hook, array(), -1 );
+			if ( is_wp_error( $deleted ) ) {
+				$errors->add( $hook, $deleted->get_error_message(), $deleted->get_error_data() );
+			}
+		}
+		return $errors->has_errors() ? $errors : true;
 	}
 
 	/**

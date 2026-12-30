@@ -1447,7 +1447,7 @@ class Collection {
 	 * Delete matches individually so metadata and deletion hooks are preserved.
 	 *
 	 * @param array $where Query arguments.
-	 * @return true|\WP_Error First failure, or true even if nothing matched.
+	 * @return true|\WP_Error Query error, failed record details, or true on complete success.
 	 */
 	public function delete_where( $where ) {
 		global $wpdb;
@@ -1463,28 +1463,60 @@ class Collection {
 			if ( ! is_array( $records ) || ( ! $records && $query->request && $wpdb->last_error ) ) {
 				return new \WP_Error( 'hizzle_delete_query_failed', 'Could not load the records to delete.', array( 'status' => 500 ) );
 			}
-
-			// Never reset an empty table. TRUNCATE commits the caller's transaction.
-			foreach ( $records as $record ) {
-				if ( is_wp_error( $record ) ) {
-					return $record;
-				}
-				if ( ! $record instanceof Record ) {
-					return new \WP_Error( 'hizzle_invalid_record', 'Expected a record to delete.', array( 'status' => 400 ) );
-				}
-				$deleted = $record->delete();
-				if ( is_wp_error( $deleted ) ) {
-					return $deleted;
-				}
-				if ( false === $deleted ) {
-					return new \WP_Error( 'hizzle_delete_failed', 'Could not delete the record.', array( 'status' => 500 ) );
-				}
-			}
 		} catch ( Store_Exception $e ) {
 			return new \WP_Error( $e->getErrorCode(), $e->getMessage(), $e->getErrorData() );
 		}
 
-		return true;
+		// Never reset an empty table. TRUNCATE commits the caller's transaction.
+		$failures = array();
+		foreach ( $records as $record ) {
+			// A successful delete clears the ID, and related cleanup can still fail.
+			$id = $record instanceof Record ? $record->get_id() : null;
+			try {
+				if ( is_wp_error( $record ) ) {
+					$result = $record;
+				} elseif ( ! $record instanceof Record ) {
+					$result = new \WP_Error( 'hizzle_invalid_record', 'Expected a record to delete.', array( 'status' => 400 ) );
+				} else {
+					$result = $record->delete();
+				}
+			} catch ( Store_Exception $e ) {
+				$result = new \WP_Error( $e->getErrorCode(), $e->getMessage(), $e->getErrorData() );
+			} catch ( \Exception $e ) {
+				// A third-party hook can throw. Keep internal exception details out of REST.
+				$result = false;
+			}
+
+			if ( false === $result ) {
+				$result = new \WP_Error( 'hizzle_delete_failed', 'Could not delete the record.' );
+			}
+			if ( is_wp_error( $result ) ) {
+				$data       = $result->get_error_data();
+				$failures[] = array(
+					'id'      => $id,
+					'code'    => $result->get_error_code(),
+					'message' => $result->get_error_message(),
+					'status'  => is_array( $data ) && isset( $data['status'] ) ? $data['status'] : 500,
+				);
+			}
+		}
+
+		if ( ! $failures ) {
+			return true;
+		}
+
+		$failed = count( $failures );
+		$total  = count( $records );
+		return new \WP_Error(
+			'hizzle_delete_failed',
+			sprintf( 'Could not delete %1$d of %2$d records.', $failed, $total ),
+			array(
+				'status'   => 1 === $failed ? $failures[0]['status'] : 500,
+				'deleted'  => $total - $failed,
+				'failed'   => $failed,
+				'failures' => $failures,
+			)
+		);
 	}
 
 	/**

@@ -99,6 +99,27 @@ class Test_Date_Trigger extends WP_UnitTestCase {
 		return Date::get_next_scheduled_timestamp( $rule );
 	}
 
+	/** The original pending task must be the only one left if replacement fails. */
+	public function test_failed_cleanup_prevents_replacement() {
+		$rule = $this->create_date_rule( array( 'frequency' => 'daily', 'time' => '12:00' ) );
+		$tasks = \Hizzle\Noptin\Tasks\Main::get( 0 )->get_collection();
+		$before = Date::get_next_scheduled_timestamp( $rule );
+		$this->assertGreaterThan( 0, $before );
+		$block = static function () {
+			throw new \Hizzle\Store\Store_Exception( 'blocked', 'Blocked.' );
+		};
+		add_action( $tasks->hook_prefix( 'before_delete', true ), $block );
+		try {
+			$rule->set_trigger_settings( array( 'frequency' => 'daily', 'time' => '15:30' ) );
+			$result = $rule->get_trigger()->schedule_rule( $rule );
+			$this->assertWPError( $result );
+			$this->assertSame( $before, Date::get_next_scheduled_timestamp( $rule ) );
+			$this->assertCount( 1, \Hizzle\Noptin\Tasks\Main::query( array( 'primary_id' => $rule->get_id(), 'hook' => 'noptin_run_automation_rule' ) ) );
+		} finally {
+			remove_action( $tasks->hook_prefix( 'before_delete', true ), $block );
+		}
+	}
+
 	public function test_daily_rule_schedules_later_today_when_time_is_upcoming() {
 		$this->use_fixed_midday_timezone();
 

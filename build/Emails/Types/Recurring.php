@@ -618,11 +618,15 @@ class Recurring extends \Noptin_Automated_Email_Type {
 	 *
 	 * @param \Hizzle\Noptin\Emails\Email $campaign
 	 * @param boolean $is_rescheduling Either saving or rescheduling after sending.
+	 * @return void|\WP_Error
 	 */
 	public function schedule_campaign( $campaign, $is_rescheduling = false ) {
 
-		// Clear scheduled task.
-		delete_noptin_background_action( $this->notification_hook, $campaign->id );
+		// An old task may still fire if cleanup failed. Do not schedule a duplicate.
+		$deleted = delete_noptin_background_action( $this->notification_hook, $campaign->id );
+		if ( is_wp_error( $deleted ) ) {
+			return $deleted;
+		}
 
 		// Abort if the campaign is not active.
 		if ( ! $campaign->can_send() || 'manual' === $campaign->get( 'frequency' ) ) {

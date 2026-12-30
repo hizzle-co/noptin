@@ -942,11 +942,12 @@ function get_special_noptin_form_fields() {
  *
  * @param string $hook    (required). Name of the action hook. Default: none.
  * @param mixed  ...$arg Optional. Additional arguments to pass to callbacks when the hook triggers.
+ * @return true|\WP_Error Result of removing the Noptin tasks.
  */
 function delete_noptin_background_action( $hook, ...$args ) {
 
 	// Delete in new task system.
-	\Hizzle\Noptin\Tasks\Main::delete_scheduled_task( $hook, $args, -1 );
+	$deleted = \Hizzle\Noptin\Tasks\Main::delete_scheduled_task( $hook, $args, -1 );
 
 	// Delete in wp-cron.
 	wp_clear_scheduled_hook( $hook, $args );
@@ -957,6 +958,8 @@ function delete_noptin_background_action( $hook, ...$args ) {
 			$unscheduled_action = as_unschedule_action( $hook, $args, 'noptin' );
 		} while ( ! empty( $unscheduled_action ) );
 	}
+
+	return $deleted;
 }
 
 /**

@@ -1127,14 +1127,27 @@ class Subscriber extends \Hizzle\Store\Record {
 		$email  = $this->get_email();
 		$result = parent::delete( $force_delete );
 		if ( true === $result && is_string( $email ) && is_email( $email ) ) {
+			$errors = array();
 			foreach ( array(
 				'email_logs' => array( 'email' => $email ),
 				'tasks'      => array( 'subject' => $email ),
 			) as $collection => $query ) {
 				$deleted = noptin()->db()->delete_where( $query, $collection );
 				if ( is_wp_error( $deleted ) ) {
-					return $deleted;
+					$errors[ $collection ] = $deleted;
 				}
+			}
+
+			// A log failure must not prevent cleanup of the subscriber's pending tasks.
+			if ( 1 === count( $errors ) ) {
+				return reset( $errors );
+			}
+			if ( $errors ) {
+				$cleanup = new \WP_Error();
+				foreach ( $errors as $collection => $error ) {
+					$cleanup->add( 'noptin_cleanup_' . $collection, $error->get_error_message(), $error->get_error_data() );
+				}
+				return $cleanup;
 			}
 		}
 		return $result;

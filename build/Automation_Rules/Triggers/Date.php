@@ -384,13 +384,14 @@ class Date extends Trigger {
 	 * Deletes pending date-rule tasks.
 	 *
 	 * @param \Hizzle\Noptin\Automation_Rules\Automation_Rule $rule The rule.
+	 * @return true|\WP_Error|null
 	 */
 	public static function delete_scheduled_rule_task( $rule ) {
 		if ( ! $rule || ! is_callable( array( $rule, 'get_id' ) ) ) {
 			return;
 		}
 
-		noptin()->db()->delete_where(
+		return noptin()->db()->delete_where(
 			array(
 				'hook'       => 'noptin_run_automation_rule',
 				'primary_id' => $rule->get_id(),
@@ -405,9 +406,13 @@ class Date extends Trigger {
 	 * Schedules the next run for the rule.
 	 *
 	 * @param \Hizzle\Noptin\Automation_Rules\Automation_Rule $rule The rule.
+	 * @return void|\WP_Error
 	 */
 	public function schedule_rule( $rule ) {
-		self::delete_scheduled_rule_task( $rule );
+		$deleted = self::delete_scheduled_rule_task( $rule );
+		if ( is_wp_error( $deleted ) ) {
+			return $deleted;
+		}
 
 		if ( ! $rule->get_status() || 'manual' === $rule->get_trigger_setting( 'frequency' ) ) {
 			return;

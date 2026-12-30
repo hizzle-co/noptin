@@ -912,10 +912,10 @@ class Main {
 	 * @param string $hook
 	 * @param array  $args
 	 * @param int    $limit
-	 * @return false|\WP_Error|Task
+	 * @return true|\WP_Error
 	 */
 	public static function delete_scheduled_task( $hook, $args = array(), $limit = 1 ) {
-		noptin()->db()->delete_where(
+		return noptin()->db()->delete_where(
 			array(
 				'status' => 'pending',
 				'number' => $limit,
@@ -1090,6 +1090,20 @@ class Main {
 		}
 
 		$deleted = noptin()->db()->delete_where( $query, 'tasks' );
+		if ( is_wp_error( $deleted ) ) {
+			$data = $deleted->get_error_data();
+			if ( is_array( $data ) && isset( $data['deleted'], $data['failed'] ) ) {
+				\Hizzle\Noptin\Admin\Tools::send_response(
+					false,
+					sprintf(
+						/* translators: 1: Number of deleted tasks. 2: Number of tasks that could not be deleted. */
+						__( 'Tasks deleted: %1$d. Failed: %2$d.', 'newsletter-optin-box' ),
+						$data['deleted'],
+						$data['failed']
+					)
+				);
+			}
+		}
 		if ( is_wp_error( $deleted ) || ! $deleted ) {
 			\Hizzle\Noptin\Admin\Tools::send_response( false, 'The matching tasks could not be deleted.' );
 		}
