@@ -1155,6 +1155,68 @@ class Generator {
 	}
 
 	/**
+	 * Separate top-level stylesheet rules that cannot be applied to an element.
+	 * Otherwise the selector parser treats an import and the next selector as one.
+	 *
+	 * @param string $css       Stylesheet to inline.
+	 * @param array  $preserved Rules to emit, or placeholders mapped to their original CSS.
+	 * @param bool   $embedded  Whether the stylesheet is already part of the HTML.
+	 * @return string
+	 */
+	private function extract_stylesheet_rules( $css, &$preserved, $embedded = false ) {
+		if ( false === stripos( $css, '@import' ) && false === stripos( $css, '@font-face' ) && false === stripos( $css, '@media' ) ) {
+			return $css;
+		}
+
+		// Skip comments, quoted text and nested blocks. A URL can contain semicolons
+		// (Google Fonts weight lists) and must be consumed before looking for ';'.
+		$pattern = <<<'REGEX'
+~
+(?(DEFINE)
+	(?<string> "(?:\\.|[^"\\]++)*+" | '(?:\\.|[^'\\]++)*+' )
+	(?<comment> /\* .*? \*/ )
+	(?<block> \{ (?: (?&string) | (?&comment) | (?&block) | [^{}"'/]++ | /(?!\*) )*+ \} )
+)
+(?: (?&comment) | (?&string) | (?&block) ) (*SKIP)(*F)
+| (?<import> @import\s* (?: (?&string) | url\(\s*(?: (?&string) | [^(){}"']++ )\s*\) ) [^;{}]*+ ; )
+| (?: @font-face\s* | @media\b [^{};]*+ ) (?&block)
+~isx
+REGEX;
+		$imports = array();
+		$blocks  = array();
+		$inline  = preg_replace_callback(
+			$pattern,
+			/** Collect each rule once, keeping it out of the inline selector list. */
+			static function ( $match ) use ( &$imports, &$blocks, $embedded, &$preserved ) {
+				if ( $embedded ) {
+					$key               = '/*' . wp_unique_id( 'noptin-css-' ) . '*/';
+					$preserved[ $key ] = $match[0];
+					return $key;
+				}
+
+				// HTML style elements are raw text, so guard against premature closing tags.
+				$rule = str_ireplace( '</style', '\3c /style', $match[0] );
+				if ( ! empty( $match['import'] ) ) {
+					$imports[] = $rule;
+				} else {
+					$blocks[] = $rule;
+				}
+				return '';
+			},
+			$css
+		);
+		if ( null === $inline ) {
+			return $css;
+		}
+
+		// CSS requires imports to precede all other rules in their stylesheet.
+		if ( ! $embedded ) {
+			$preserved = array_merge( $imports, $blocks );
+		}
+		return $inline;
+	}
+
+	/**
 	 * Apply inline styles to dynamic content.
 	 *
 	 * @param string|null $content
@@ -1187,11 +1249,40 @@ class Generator {
 
 		try {
 
-			// create inliner instance
-			$inliner = new CssToInlineStyles\CssToInlineStyles();
+			$inliner   = new CssToInlineStyles\CssToInlineStyles();
+			$preserved = array();
+			$styles    = $this->extract_stylesheet_rules( $styles, $preserved );
 
-			// Inline styles.
-			return $inliner->convert( $content, $styles );
+			// Keep embedded rules in their original style element (including its media
+			// attribute), but hide them from the inliner's selector parser.
+			$embedded = array();
+			$input    = $content;
+			if ( preg_match( '/@(?:import|media|font-face)\b/i', $content ) ) {
+				$input = preg_replace_callback(
+					'~(<style\b[^>]*>)(.*?)(</style>)~is',
+					/** Restore the original stylesheet after its ordinary rules have been inlined. */
+					function ( $match ) use ( &$embedded ) {
+						return $match[1] . $this->extract_stylesheet_rules( $match[2], $embedded, true ) . $match[3];
+					},
+					$content
+				) ?? $content;
+			}
+
+			$html = $inliner->convert( $input, $styles );
+			if ( $embedded ) {
+				$html = strtr( $html, $embedded );
+			}
+			if ( ! $preserved ) {
+				return $html;
+			}
+
+			// Media conditions must be evaluated by the client, never applied globally.
+			$style = '<style type="text/css">' . implode( "\n", $preserved ) . '</style>';
+			$pos   = stripos( $html, '</head>' );
+			if ( false === $pos && preg_match( '/<body\b[^>]*>/i', $html, $body, PREG_OFFSET_CAPTURE ) ) {
+				$pos = $body[0][1] + strlen( $body[0][0] );
+			}
+			return substr_replace( $html, $style, false === $pos ? 0 : $pos, 0 );
 		} catch ( \Exception $e ) {
 			log_noptin_message( $e->getMessage() );
 			return $content;

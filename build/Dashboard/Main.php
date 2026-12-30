@@ -342,8 +342,8 @@ class Main {
 	 * @return array
 	 */
 	public static function get_recent_work() {
-		$items  = self::get_welcome_campaigns();
-		$forms  = get_posts(
+		$items = self::get_welcome_campaigns();
+		$forms = get_posts(
 			array(
 				'post_type'              => 'noptin-form',
 				'post_status'            => 'publish',
