@@ -36,12 +36,11 @@ abstract class Noptin_Emails_Test_Case extends WP_UnitTestCase {
 		// Fixtures must also clear locks created by simulated foreign processes.
 		delete_option( Main::LOCK_KEY );
 
-		// Whole-queue tests need empty inventories, even when earlier fixtures committed rows.
-		// Direct SQL avoids running per-record deletion hooks during fixture setup.
+		// Whole-queue tests need an empty inventory, including the installation subscriber.
 		global $wpdb;
-		$wpdb->query( "DELETE FROM {$wpdb->prefix}noptin_subscribers" );
-		$wpdb->query( "DELETE FROM {$wpdb->prefix}noptin_email_logs" );
-		$wpdb->query( "DELETE FROM {$wpdb->prefix}noptin_tasks" );
+		foreach ( array( 'subscribers', 'email_logs', 'tasks' ) as $collection ) {
+			$this->assertTrue( noptin()->db()->delete_all( $collection ) );
+		}
 		$wpdb->query( "DELETE FROM {$wpdb->postmeta} WHERE post_id IN (SELECT ID FROM {$wpdb->posts} WHERE post_type = 'noptin-campaign')" );
 		$wpdb->query( "DELETE FROM {$wpdb->posts} WHERE post_type = 'noptin-campaign'" );
 
@@ -57,17 +56,6 @@ abstract class Noptin_Emails_Test_Case extends WP_UnitTestCase {
 		if ( $this->campaign && $this->campaign->exists() ) {
 			wp_delete_post( $this->campaign->id, true );
 		}
-
-		// Clear subscribers.
-		global $wpdb;
-		// Keep teardown independent of subscriber deletion hooks.
-		$wpdb->query( "DELETE FROM {$wpdb->prefix}noptin_subscribers" );
-
-		// Clear email logs.
-		$wpdb->query( "DELETE FROM {$wpdb->prefix}noptin_email_logs" );
-
-		// Clear background tasks.
-		$wpdb->query( "DELETE FROM {$wpdb->prefix}noptin_tasks" );
 
 		// Release any existing lock.
 		Main::release_lock();

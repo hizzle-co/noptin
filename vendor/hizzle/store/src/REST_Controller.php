@@ -1158,7 +1158,13 @@ class REST_Controller extends \WP_REST_Controller {
 			return new \WP_Error( $this->prefix_hook( 'not_found' ), 'Record not found.', array( 'status' => 404 ) );
 		}
 
-		$object->delete( $force );
+		$deleted = $object->delete( $force );
+		if ( is_wp_error( $deleted ) ) {
+			return $deleted;
+		}
+		if ( false === $deleted ) {
+			return new \WP_Error( 'hizzle_delete_failed', 'Could not delete the record.', array( 'status' => 500 ) );
+		}
 
 		return new \WP_REST_Response( true, 204 );
 	}
@@ -1177,10 +1183,9 @@ class REST_Controller extends \WP_REST_Controller {
 		try {
 			$params = $request->get_params();
 
-			if ( empty( $params ) ) {
-				$collection->delete_all();
-			} else {
-				$collection->delete_where( $params );
+			$deleted = empty( $params ) ? $collection->delete_all() : $collection->delete_where( $params );
+			if ( is_wp_error( $deleted ) ) {
+				return $deleted;
 			}
 		} catch ( Store_Exception $e ) {
 			return new \WP_Error( $e->getErrorCode(), $e->getMessage(), $e->getErrorData() );

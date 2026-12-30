@@ -1089,7 +1089,8 @@ class Main {
 			\Hizzle\Noptin\Admin\Tools::send_response( true, 'No matching tasks were found.' );
 		}
 
-		if ( ! noptin()->db()->delete_where( $query, 'tasks' ) ) {
+		$deleted = noptin()->db()->delete_where( $query, 'tasks' );
+		if ( is_wp_error( $deleted ) || ! $deleted ) {
 			\Hizzle\Noptin\Admin\Tools::send_response( false, 'The matching tasks could not be deleted.' );
 		}
 

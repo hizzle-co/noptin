@@ -1428,7 +1428,9 @@ class Collection {
 		if ( ! $this->is_cpt() || $delete_permanently ) {
 
 			// Delete the record.
-			$wpdb->delete( $this->get_db_table_name(), array( 'id' => $record->get_id() ), array( '%d' ) );
+			if ( false === $wpdb->delete( $this->get_db_table_name(), array( 'id' => $record->get_id() ), array( '%d' ) ) ) {
+				throw new Store_Exception( 'hizzle_delete_failed', 'Could not delete the record.', 500 );
+			}
 
 			// Delete meta data.
 			if ( $this->use_meta_table ) {
@@ -1442,17 +1444,44 @@ class Collection {
 	}
 
 	/**
-	 * Deletes all objects matching the query.
+	 * Delete matches individually so metadata and deletion hooks are preserved.
 	 *
-	 * @param array $where An array of $prop => $value pairs.
-	 * @return int|false — The number of rows updated, or false on error.
+	 * @param array $where Query arguments.
+	 * @return true|\WP_Error First failure, or true even if nothing matched.
 	 */
 	public function delete_where( $where ) {
-		// Per-record deletion handles metadata and hooks. A final TRUNCATE would commit
-		// the caller's transaction and could erase concurrently inserted records.
-		$query = $this->query( $where );
-		foreach ( $query->get_results() as $record ) {
-			$record->delete();
+		global $wpdb;
+
+		try {
+			// A second count query can overwrite the database error from the lookup.
+			$where['count_total'] = false;
+			$query                = $this->query( $where );
+			$records              = $query->get_results();
+			if ( is_wp_error( $records ) ) {
+				return $records;
+			}
+			if ( ! is_array( $records ) || ( ! $records && $query->request && $wpdb->last_error ) ) {
+				return new \WP_Error( 'hizzle_delete_query_failed', 'Could not load the records to delete.', array( 'status' => 500 ) );
+			}
+
+			// Never reset an empty table. TRUNCATE commits the caller's transaction.
+			foreach ( $records as $record ) {
+				if ( is_wp_error( $record ) ) {
+					return $record;
+				}
+				if ( ! $record instanceof Record ) {
+					return new \WP_Error( 'hizzle_invalid_record', 'Expected a record to delete.', array( 'status' => 400 ) );
+				}
+				$deleted = $record->delete();
+				if ( is_wp_error( $deleted ) ) {
+					return $deleted;
+				}
+				if ( false === $deleted ) {
+					return new \WP_Error( 'hizzle_delete_failed', 'Could not delete the record.', array( 'status' => 500 ) );
+				}
+			}
+		} catch ( Store_Exception $e ) {
+			return new \WP_Error( $e->getErrorCode(), $e->getMessage(), $e->getErrorData() );
 		}
 
 		return true;
@@ -1460,6 +1489,8 @@ class Collection {
 
 	/**
 	 * Deletes all objects.
+	 *
+	 * @return true|\WP_Error
 	 */
 	public function delete_all() {
 		return $this->delete_where( array() );

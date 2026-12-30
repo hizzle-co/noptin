@@ -20,7 +20,7 @@ Browser interactions and all third-party combinations require separate checks.
 | Activity/dashboard | Subscribers/test-subscriber-activity-*.php; Dashboard/test-*.php | Chronology, subscriber/run/iteration isolation, retries, migration, timezone dates, growth, attention, chart preloads, first-send eligibility and read-only welcome previews, published forms and active workflows |
 | Admin APIs and exports | Abilities/test-*.php; Core/test-support-export.php, test-settings-api.php, test-datastore-rest-fields.php; Subscribers/test-export-context.php | Permissions, schemas, selection boundaries, redaction, malformed input |
 | Extensions/licensing | Extensions/test-*.php; Core/test-license-maintenance.php | Registration/catalog metadata, API behavior, license maintenance |
-| Dependencies/isolated regressions | Core/test-datastore-*.php, test-isolated-regressions.php; fixtures/isolated | Dates, persistence transitions, transaction rollback after last-row and empty deletes, REST contracts, subprocess diagnostics |
+| Dependencies/isolated regressions | Core/test-datastore-*.php, test-isolated-regressions.php; fixtures/isolated | Dates, persistence transitions, deletion error propagation, rollback after last-row and empty deletes, REST contracts, subprocess diagnostics |
 
 ## Remaining work
 

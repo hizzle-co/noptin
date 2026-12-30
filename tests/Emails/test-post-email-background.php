@@ -42,15 +42,14 @@ class Test_Post_Email_Background extends Noptin_Regression_Test_Case {
 	/** Prepare an isolated transport and hold delivery until queue assertions finish. */
 	public function set_up() {
 		parent::set_up();
-		// Clear cached jobs and post IDs from earlier tests.
 		global $wpdb;
 		// Programmatic/REST campaign fixtures are not owned by the post factory.
 		// Remove their queue entries explicitly before exercising the next campaign.
 		$wpdb->query( "DELETE FROM {$wpdb->posts} WHERE post_type = 'noptin-campaign'" );
 		foreach ( array( 'tasks', 'automation_rules', 'subscribers', 'email_logs' ) as $name ) {
-			$table = noptin()->db()->store->get( $name )->get_db_table_name();
-			$wpdb->query( "DELETE FROM $table" );
+			$this->assertTrue( noptin()->db()->delete_all( $name ) );
 		}
+		// Clear cached jobs and post IDs from earlier tests.
 		$hashes = new ReflectionProperty( Tasks::class, 'scheduled_tasks' );
 		$hashes->setAccessible( true );
 		$this->scheduled_task_hashes = $hashes->getValue();

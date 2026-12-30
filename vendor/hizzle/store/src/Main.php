@@ -184,23 +184,27 @@ class Main {
 	/**
 	 * Deletes all objects matching the query.
 	 *
-	 * @param array $where An array of $prop => $value pairs.
+	 * @param array  $where Query arguments.
 	 * @param string $collection_name The collection name.
-	 * @return int|false — The number of rows deleted, or false on error.
+	 * @return true|\WP_Error
 	 */
 	public function delete_where( $where, $collection_name = '' ) {
 		$collection = $this->get_collection( $collection_name, __METHOD__ );
-		return empty( $collection ) ? false : $collection->delete_where( $where );
+		if ( empty( $collection ) ) {
+			return new \WP_Error( 'hizzle_invalid_collection', 'Invalid collection.', array( 'status' => 400 ) );
+		}
+
+		return $collection->delete_where( $where );
 	}
 
 	/**
 	 * Deletes all objects.
 	 *
 	 * @param string $collection_name The collection name.
+	 * @return true|\WP_Error
 	 */
 	public function delete_all( $collection_name = '' ) {
-		$collection = $this->get_collection( $collection_name, __METHOD__ );
-		return empty( $collection ) ? false : $collection->delete_all();
+		return $this->delete_where( array(), $collection_name );
 	}
 
 	/**

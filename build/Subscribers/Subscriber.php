@@ -1127,21 +1127,13 @@ class Subscriber extends \Hizzle\Store\Record {
 		$email  = $this->get_email();
 		$result = parent::delete( $force_delete );
 		if ( true === $result && is_string( $email ) && is_email( $email ) ) {
-			// Delete only associated records. delete_where() can TRUNCATE an empty
-			// collection and commit unrelated in-flight writes on the same connection.
 			foreach ( array(
 				'email_logs' => array( 'email' => $email ),
 				'tasks'      => array( 'subject' => $email ),
 			) as $collection => $query ) {
-				$records = noptin()->db()->query( $collection, $query );
-				if ( is_wp_error( $records ) ) {
-					return $records;
-				}
-				foreach ( $records as $record ) {
-					$deleted = $record->delete( true );
-					if ( is_wp_error( $deleted ) ) {
-						return $deleted;
-					}
+				$deleted = noptin()->db()->delete_where( $query, $collection );
+				if ( is_wp_error( $deleted ) ) {
+					return $deleted;
 				}
 			}
 		}

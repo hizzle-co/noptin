@@ -1409,6 +1409,10 @@ class Query {
 		$collection    = Collection::instance( $this->collection_name );
 		$this->results = apply_filters_ref_array( $collection->hook_prefix( 'pre_query' ), array( null, &$this ) );
 
+		if ( is_wp_error( $this->results ) ) {
+			return;
+		}
+
 		// Run query if it was not short-circuted.
 		if ( null === $this->results ) {
 			$this->request = "SELECT $this->query_fields $this->query_from $this->query_join $this->query_where $this->query_orderby $this->query_limit";
