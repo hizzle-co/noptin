@@ -754,15 +754,28 @@ class Automation_Rule extends \Hizzle\Store\Record {
 			$action = new Actions\Pass_Through( $this->get_action_id() );
 		}
 
-		// Check if the rule is valid.
-		if ( ! $this->get_status() || ! $trigger->is_rule_valid_for_args( $this, $args, $subject, $action ) ) {
-			log_noptin_message( 'Automation rule trigger "' . $trigger->get_name() . '" not valid for args.' );
+		// A parent action can add values after the trigger built its tags. Check
+		// child conditions against those values before scheduling the task.
+		$refresh_tags = ( ! empty( $args['extra_args'] ) || ! empty( $args['provided_collections'] ) )
+			&& ! empty( $this->get_conditional_logic()['enabled'] );
+		$previous = $GLOBALS['noptin_current_objects'] ?? null;
+		try {
+			if ( $refresh_tags ) {
+				$args['smart_tags'] = new Smart_Tags( $trigger, $subject, $args );
+			}
 
-			return false;
+			if ( ! $this->get_status() || ! $trigger->is_rule_valid_for_args( $this, $args, $subject, $action ) ) {
+				log_noptin_message( 'Automation rule trigger "' . $trigger->get_name() . '" not valid for args.' );
+				return false;
+			}
+
+			return \Hizzle\Noptin\Tasks\Main::run_automation_rule( $subject, $this, $args, $trigger );
+		} finally {
+			// Collection tags bind records globally. Keep them local to this child.
+			if ( $refresh_tags ) {
+				$GLOBALS['noptin_current_objects'] = $previous;
+			}
 		}
-
-		// Run the automation rule.
-		return \Hizzle\Noptin\Tasks\Main::run_automation_rule( $subject, $this, $args, $trigger );
 	}
 
 	/**
@@ -1012,6 +1025,42 @@ class Automation_Rule extends \Hizzle\Store\Record {
 	}
 
 	/**
+	 * Resolve the prefix for any action that supplies merge tags.
+	 *
+	 * @return string
+	 */
+	public function get_merge_tag_prefix() {
+		$key = $this->get_reference_keys()[ $this->get_action_id() ] ?? '';
+		if ( $key && ! empty( $this->get_action()->accepts_reference_key ) ) {
+			return $key;
+		}
+
+		return $this->get_meta( 'uuid' ) ?: (string) $this->get_id();
+	}
+
+	/** Keep inactive keys for the editor. An empty key preserves a legacy UUID prefix. */
+	private function get_reference_keys() {
+		$keys = $this->get_meta( 'reference_keys' );
+		if ( ! is_array( $keys ) ) {
+			return array();
+		}
+
+		foreach ( $keys as $id => $key ) {
+			if ( '' === $key ) {
+				continue;
+			}
+			if ( ! is_string( $key )
+				|| ! preg_match( '/^([a-zA-Z0-9_-]+)_([1-9][0-9]*)$/D', $key, $parts )
+				|| $parts[1] !== (string) $id
+				|| (float) $parts[2] > 9007199254740991 ) {
+				unset( $keys[ $id ] );
+			}
+		}
+
+		return $keys;
+	}
+
+	/**
 	 * Converts the rule and its children into a flat tree map.
 	 *
 	 * @param array<int, bool> $visited Visited rule IDs.
@@ -1059,6 +1108,18 @@ class Automation_Rule extends \Hizzle\Store\Record {
 				'delay'     => (int) $this->get_delay(),
 			),
 		);
+
+		$reference_keys = $this->get_reference_keys();
+		if ( $reference_keys ) {
+			$map[ $uuid ]['reference_keys'] = $reference_keys;
+		}
+
+		if ( ! $resolved_parent_uuid ) {
+			$indices = $this->get_meta( 'reference_indices' );
+			if ( is_array( $indices ) && $indices ) {
+				$map[ $uuid ]['reference_indices'] = $indices;
+			}
+		}
 
 		if ( ! $this->exists() ) {
 			// Provide the unsaved rule data inline so the editor can bootstrap

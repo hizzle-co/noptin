@@ -21,6 +21,9 @@ class Loop extends Action {
 	/** @inheritdoc */
 	public $forcePremium = true;
 
+	/** @inheritdoc */
+	public $accepts_reference_key = true;
+
 	/**
 	 * Maximum remote file size to download, in bytes.
 	 *
@@ -1640,17 +1643,6 @@ class Loop extends Action {
 	 * @return string
 	 */
 	private function prepend_merge_tag_prefix( $rule, $merge_tag ) {
-		return $this->get_merge_tag_prefix( $rule ) . '.' . $merge_tag;
-	}
-
-	/**
-	 * Returns merge tag prefix.
-	 *
-	 * @param \Hizzle\Noptin\Automation_Rules\Automation_Rule $rule Rule.
-	 * @return string
-	 */
-	private function get_merge_tag_prefix( $rule ) {
-		$uuid = $rule->get_meta( 'uuid' );
-		return $uuid ? $uuid : $rule->get_id();
+		return $rule->get_merge_tag_prefix() . '.' . $merge_tag;
 	}
 }

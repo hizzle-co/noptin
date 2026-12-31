@@ -356,6 +356,10 @@ class Catalog {
 				'settings'            => self::slim_settings_for_ai( $event->get_settings() ),
 				'has_wizard_settings' => $event->has_wizard_settings(),
 			);
+
+			if ( ! empty( $event->accepts_reference_key ) ) {
+				$result[ $event->get_id() ]['accepts_reference_key'] = true;
+			}
 		}
 		return $result;
 	}

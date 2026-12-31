@@ -19,6 +19,9 @@ abstract class Action extends \Hizzle\Noptin\Automation_Rules\Trigger_Action {
 	 */
 	public $is_action_or_trigger = 'action';
 
+	/** @var bool Whether new steps can expose merge tags under a stable readable prefix. */
+	public $accepts_reference_key = false;
+
 	/** @var bool Whether action settings should be resolved as data. */
 	public $parse_action_settings = true;
 
