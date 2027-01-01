@@ -1191,7 +1191,7 @@ abstract class Collection {
 				$this->prepare_item( $item );
 
 				// Generate template.
-				$html .= $tags->replace_record_fields( $this->current_item, $template );
+				$row = $tags->replace_record_fields( $this->current_item, $template );
 
 				// Replace related fields.
 				foreach ( $provided_collections as $collection_type => $collection ) {
@@ -1200,10 +1200,18 @@ abstract class Collection {
 					}
 
 					$provided_id = (int) $this->current_item->provide( $collection_type );
+					if ( ! $provided_id ) {
+						// WordPress can resolve ID zero to the current post. Render missing fields with no record.
+						$row = $provided_tags[ $collection_type ]->replace_record_fields( null, $row );
+						continue;
+					}
+
+					$previous_item = $collection->current_item;
 					$collection->prepare_item( $provided_id );
-					$html = $provided_tags[ $collection_type ]->replace_record_fields( $collection->current_item, $html );
-					$collection->cleanup_item( $provided_id );
+					$row = $provided_tags[ $collection_type ]->replace_record_fields( $collection->current_item, $row );
+					$collection->cleanup_item( $previous_item );
 				}
+				$html .= $row;
 
 				// Cleanup item.
 				$this->cleanup_item( $item );
