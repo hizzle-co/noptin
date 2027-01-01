@@ -544,6 +544,7 @@ class Generator {
 
 		// Load the HTML.
 		$doc = $this->load_html_document( $html );
+		Image_Widths::apply( $doc );
 
 		// Iterate over all elements.
 		$xpath    = new \DOMXPath( $doc );
@@ -758,43 +759,6 @@ class Generator {
 					}
 					$element->parentNode->replaceChild( $fragment, $element );
 				}
-			}
-
-			// Fix image display on Outlook.
-			if ( 'img' === $element->nodeName && ! $element->hasAttribute( 'width' ) ) {
-				$width = '100%';
-
-				// Check if the image is inside a .noptin-column element
-				$parent = $element->parentNode;
-				while ( $parent ) {
-					/** @var \DOMElement $parent */
-					if ( \XML_ELEMENT_NODE === $parent->nodeType && $parent->hasAttribute( 'class' ) ) {
-						$parent_classes = explode( ' ', $parent->getAttribute( 'class' ) );
-						if ( in_array( 'noptin-column', $parent_classes, true ) && $parent->hasAttribute( 'style' ) ) {
-							if ( preg_match( '/width:([^;]+);/', $parent->getAttribute( 'style' ), $matches ) ) {
-								$width = $matches[1];
-							}
-							break;
-						}
-					}
-
-					// Stop if we reach the body or html element
-					if ( in_array( $parent->nodeName, array( 'body', 'html' ), true ) ) {
-						break;
-					}
-
-					$parent = $parent->parentNode;
-				}
-
-				// If width is a percentage, calculate the pixel value based on 600px
-				if ( strpos( $width, '%' ) !== false ) {
-					$percentage = (float) $width;
-					$width_px   = round( ( $percentage / 100 ) * 600 );
-					$width      = $width_px . 'px';
-				}
-
-				// Set the width attribute on the image
-				$element->setAttribute( 'width', trim( str_replace( 'px', '', $width ) ) );
 			}
 
 			// Fix section widths on Apple mail.
