@@ -47,7 +47,8 @@ class Template_Placeholders {
 		};
 
 		// Replace decoded block values so quotes in mapped tags survive JSON serialization.
-		$blocks = parse_blocks( $content );
+		// Bypass block_parser_class so other renderers cannot preprocess the imported design.
+		$blocks = ( new \WP_Block_Parser() )->parse( $content );
 		array_walk_recursive(
 			$blocks,
 			static function ( &$value ) use ( $regex, $replace ) {
