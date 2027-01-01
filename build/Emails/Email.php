@@ -1204,28 +1204,7 @@ class Email {
 	 * @return array
 	 */
 	public function get_merge_tags() {
-		static $tags = array();
-
-		$key = $this->type . '_' . $this->get_sub_type();
-		if ( isset( $tags[ $key ] ) ) {
-			return $tags[ $key ];
-		}
-
-		$tags[ $key ] = apply_filters(
-			'noptin_email_merge_tags',
-			apply_filters(
-				"noptin_{$this->type}_merge_tags",
-				apply_filters(
-					"noptin_{$this->type}_{$this->get_sub_type()}_merge_tags",
-					noptin()->emails->tags->tags,
-					$this
-				),
-				$this
-			),
-			$this
-		);
-
-		return $tags[ $key ];
+		return get_noptin_email_type_merge_tags( $this );
 	}
 
 	/**

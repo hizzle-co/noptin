@@ -13,6 +13,9 @@ defined( 'ABSPATH' ) || exit;
  */
 abstract class Dynamic_Content_Tags {
 
+	/** Delimiters that must never become tag syntax through a literal value. */
+	protected const LITERAL_DELIMITERS = '/[\[\]{}]|&(?:amp;)*(?:\#0*(?:91|93|123|125)|\#x0*(?:5b|5d|7b|7d)|lbrack|rbrack|lbrace|rbrace|lcub|rcub);/i';
+
 	/**
 	 * @var string The escape function for replacement values.
 	 */
@@ -45,7 +48,7 @@ abstract class Dynamic_Content_Tags {
 	 */
 	private static function protect_literals( $value ) {
 		return preg_replace_callback(
-			'/[\[\]{}]|&(?:amp;)*(?:\#0*(?:91|93|123|125)|\#x0*(?:5b|5d|7b|7d)|lbrack|rbrack|lbrace|rbrace|lcub|rcub);/i',
+			self::LITERAL_DELIMITERS,
 			static function ( $match ) {
 				$payload = bin2hex( $match[0] );
 				$mac     = hash_hmac( 'sha256', 'noptin-literal-v1:' . $payload, wp_salt( 'auth' ) );
@@ -397,6 +400,11 @@ abstract class Dynamic_Content_Tags {
 		return $html . '</tbody></table>';
 	}
 
+	/** Parse attributes for rendering and template import without decoding the surrounding content. */
+	protected function parse_tag_attributes( $matches ) {
+		return noptin_parse_merge_tag_attributes( $matches, $this->default_attributes );
+	}
+
 	/**
 	 * @param array $matches
 	 *
@@ -434,20 +442,7 @@ abstract class Dynamic_Content_Tags {
 		// Generate replacement.
 		$replacement = '';
 
-		// Parse attributes.
-		$attributes = $this->default_attributes;
-		if ( isset( $matches[2] ) ) {
-			// HTML attributes can encode merge-tag quotes. Decode only those
-			// delimiters; encoded markup in a tag value must stay encoded.
-			$attribute_string = preg_replace_callback(
-				'/&(?:quot|apos|#(?:0*34|0*39|x0*22|x0*27));/i',
-				static function ( $match ) {
-					return html_entity_decode( $match[0], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
-				},
-				$matches[2]
-			);
-			$attributes       = array_merge( $attributes, shortcode_parse_atts( $attribute_string ) );
-		}
+		$attributes = $this->parse_tag_attributes( $matches );
 
 		if ( 'display' === ( $attributes['return'] ?? '' ) && ! isset( $attributes['format'] ) && isset( $config['display_format'] ) ) {
 			$attributes['format'] = $config['display_format'];
@@ -548,21 +543,11 @@ abstract class Dynamic_Content_Tags {
 	 * @return string
 	 */
 	protected function replace_with_brackets( $content, $escape_function = '' ) {
-
-		// Replace strings like this: [[tagname attr="value"]].
-		$content = $this->replace_with_regex(
+		return $this->replace_with_regex(
 			$content,
 			$this->get_regex( '[[', ']]' ),
 			$escape_function
 		);
-
-		$content = $this->replace_with_regex(
-			$content,
-			$this->get_regex( '&#91;&#91;', '&#93;&#93;' ),
-			$escape_function
-		);
-
-		return $content;
 	}
 
 	/**
@@ -616,13 +601,7 @@ abstract class Dynamic_Content_Tags {
 	 * @param string $closing_tag
 	 */
 	protected function get_regex( $opening_tag, $closing_tag ) {
-
-		// https://regex101.com/r/2tTENO/1
-		return sprintf(
-			'/%1$s(?P<name>[\\]?\w[\w\.\/-]*\w)(?P<attributes>\ +(?:(?!%1$s|\n|%2$s).)+)*%2$s/',
-			preg_quote( $opening_tag, '/' ),
-			preg_quote( $closing_tag, '/' )
-		);
+		return noptin_get_merge_tag_regex( $opening_tag, $closing_tag );
 	}
 
 	/**

@@ -152,16 +152,17 @@ class Main {
 		}
 
 		if ( 'automated_email' === $source_type ) {
-			$email = new \Hizzle\Noptin\Emails\Email(
-				array(
-					'type'            => 'automation',
-					'automation_type' => $source_id,
-				)
-			);
+			$merge_tags = get_noptin_email_type_merge_tags( 'automation', $source_id );
+			if ( ! $raw_tags ) {
+				return rest_ensure_response( self::normalize_merge_tags_for_response( $merge_tags ) );
+			}
 
-			$merge_tags = $raw_tags
-				? $email->get_merge_tags()
-				: self::normalize_merge_tags_for_response( $email->get_merge_tags() );
+			// Callbacks can reference circular PHP objects. Preserve the rest of each raw definition.
+			foreach ( $merge_tags as $key => $tag ) {
+				if ( is_array( $tag ) ) {
+					unset( $merge_tags[ $key ]['callback'] );
+				}
+			}
 
 			return rest_ensure_response( $merge_tags );
 		}

@@ -282,6 +282,53 @@ function get_noptin_campaign_sub_types( $type ) {
 }
 
 /**
+ * Get the raw merge tag definitions for a campaign or email type.
+ *
+ * @param string|\Hizzle\Noptin\Emails\Email $type     Campaign or email type.
+ * @param string                            $sub_type Subtype when passing a type name.
+ * @return array
+ */
+function get_noptin_email_type_merge_tags( $type = 'newsletter', $sub_type = '' ) {
+	static $cache = array();
+
+	if ( $type instanceof \Hizzle\Noptin\Emails\Email ) {
+		$email = $type;
+	} else {
+		$type  = $type ?: 'newsletter';
+		$email = new \Hizzle\Noptin\Emails\Email(
+			array(
+				'type'          => $type,
+				$type . '_type' => $sub_type,
+			)
+		);
+	}
+
+	$type     = $email->type;
+	$sub_type = (string) $email->get_sub_type();
+
+	// Sequence triggers belong to the parent, so all its emails share one set of tags.
+	$key = 'sequence_email' === $type
+		? wp_json_encode( array( $type, (int) $email->parent_id ) )
+		: wp_json_encode( array( $type, $sub_type, (int) $email->id ) );
+
+	if ( isset( $cache[ $key ] ) ) {
+		return $cache[ $key ];
+	}
+
+	$tags = noptin()->emails->tags->tags;
+	if ( '' !== $sub_type ) {
+		$tags = apply_filters( "noptin_{$type}_{$sub_type}_merge_tags", $tags, $email );
+	}
+
+	$tags = apply_filters( "noptin_{$type}_merge_tags", $tags, $email );
+	$tags = apply_filters( 'noptin_email_merge_tags', $tags, $email );
+
+	$cache[ $key ] = $tags;
+
+	return $tags;
+}
+
+/**
  * Returns an array of classic email templates.
  *
  * This are only used if the user is using the classic email editor.

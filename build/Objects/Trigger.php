@@ -189,7 +189,9 @@ class Trigger extends \Hizzle\Noptin\Automation_Rules\Triggers\Trigger {
 		);
 
 		unset( $args['user_logged_in'] );
-		return $args;
+
+		// A collection can use a provided field as a default, so wait for all available tags.
+		return $collection ? $collection->add_template_placeholders( $args ) : $args;
 	}
 
 	/**

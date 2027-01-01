@@ -287,6 +287,50 @@ abstract class Collection {
 	}
 
 	/**
+	 * Map portable keys using only fields available to this notification.
+	 *
+	 * @param array $merge_tags The trigger's merge tags, including related records.
+	 * @return array
+	 */
+	public function add_template_placeholders( $merge_tags ) {
+		// An explicit mapping on the primary collection can override a default on another field.
+		$owners = array();
+
+		// First loop — Identify explicitly defined placeholders
+		foreach ( $merge_tags as $field => $tag ) {
+
+			// only considers those belonging to this collection.
+			if ( ( $tag['object_type'] ?? '' ) === $this->type ) {
+				foreach ( $tag['placeholders'] ?? array() as $key => $value ) {
+					$owners[ $key ] = $field;
+				}
+			}
+		}
+
+		// Second loop — Generate default placeholders.
+		foreach ( array( 'title', 'description', 'image', 'url', 'meta' ) as $key ) {
+			$tag   = $this->field_to_merge_tag( $this->{ $key . '_field' } ?? '' );
+			// Match the registered identifier while retaining formatting attributes in the replacement.
+			$field = explode( ' ', substr( $tag, 2, -2 ), 2 )[0];
+			if ( $tag && isset( $merge_tags[ $field ] ) && ! isset( $owners[ $key ] ) ) {
+				$owners[ $key ] = $field;
+
+				$merge_tags[ $field ]['placeholders'][ $key ] = $merge_tags[ $field ]['placeholders'][ $key ] ?? $tag;
+			}
+		}
+
+		// Keep unique related mappings such as event_venue without shadowing the primary title.
+		foreach ( $merge_tags as $field => $tag ) {
+			foreach ( $tag['placeholders'] ?? array() as $key => $value ) {
+				if ( isset( $owners[ $key ] ) && $owners[ $key ] !== $field ) {
+					unset( $merge_tags[ $field ]['placeholders'][ $key ] );
+				}
+			}
+		}
+		return $merge_tags;
+	}
+
+	/**
 	 * Returns the template for the list shortcode.
 	 */
 	protected function get_list_shortcode_template() {
@@ -329,6 +373,11 @@ abstract class Collection {
 
 		if ( empty( $field ) ) {
 			return '';
+		}
+
+		// Some collections already supply a complete tag, e.g. EDD's formatted download price.
+		if ( empty( $attributes ) && 0 === strpos( $field, '[[' ) && ']]' === substr( $field, -2 ) ) {
+			return $field;
 		}
 
 		// If we have an array of attributes, convert it to a string.

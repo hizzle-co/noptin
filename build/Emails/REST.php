@@ -78,11 +78,13 @@ class REST extends \WP_REST_Posts_Controller {
 					return (bool) get_noptin_accessible_campaign_type_capability();
 				},
 				'args'                => array(
-					'noptin_template' => array(
+					'noptin_template'  => array(
 						'description' => 'The template ID.',
 						'type'        => 'string',
 						'required'    => true,
 					),
+					'campaign_type'    => array( 'type' => 'string' ),
+					'campaign_subtype' => array( 'type' => 'string' ),
 				),
 			)
 		);
@@ -1202,12 +1204,7 @@ class REST extends \WP_REST_Posts_Controller {
 				)
 			);
 
-			return rest_ensure_response(
-				array(
-					'content' => $email->content,
-					'options' => $options,
-				)
-			);
+			return $this->prepare_template_response( $request, $email->content, $options );
 		}
 
 		// Fetch a remote template from noptin.com.
@@ -1227,12 +1224,22 @@ class REST extends \WP_REST_Posts_Controller {
 			);
 		}
 
-		return rest_ensure_response(
-			array(
-				'content' => $template_data['content'],
-				'options' => isset( $template_data['options'] ) ? $template_data['options'] : array(),
-			)
-		);
+		return $this->prepare_template_response( $request, $template_data['content'], $template_data['options'] ?? array() );
+	}
+
+	/** Apply the current editor selection to both local and downloaded designs. */
+	private function prepare_template_response( $request, $content, $options ) {
+		$type    = $request->get_param( 'campaign_type' );
+		$content = Template_Placeholders::apply( $content, $type, $request->get_param( 'campaign_subtype' ) );
+		if ( is_wp_error( $content ) ) {
+			return $content;
+		}
+
+		if ( 'email_template' !== $type ) {
+			$content = noptin_resolve_email_footer( $content );
+		}
+
+		return rest_ensure_response( compact( 'content', 'options' ) );
 	}
 
 	protected function prepare_item_for_database( $request ) {

@@ -73,6 +73,8 @@ class Test_Literal_Merge_Tag_Values extends Noptin_Regression_Test_Case {
 		$tags = noptin()->emails->tags;
 		$tags->add_tag( 'fixture_value', array( 'replacement' => $payload ) );
 		$this->assertSame( 'Before ' . $payload . ' after', Dynamic_Content_Tags::restore_literals( noptin_parse_email_subject_tags( 'Before [[fixture_value]] after' ) ) );
+		$encoded = $tags->replace_in_body( '&#91;&#91;fixture_value&#93;&#93;' );
+		$this->assertSame( $payload, Dynamic_Content_Tags::restore_literals( $tags->replace_in_body( $encoded ) ) );
 		$this->assertSame( '<p>' . $payload . '</p>', Dynamic_Content_Tags::restore_literals( noptin_parse_email_content_tags( '<p>[[fixture_value]]</p>' ) ) );
 		$this->assertSame( 0, $this->executions );
 	}
@@ -324,6 +326,54 @@ class Test_Literal_Merge_Tag_Values extends Noptin_Regression_Test_Case {
 		$this->assertSame( 'MINTED-COUPON', Dynamic_Content_Tags::restore_literals( $tags->replace_in_body( '&#91;&#91;noptin_coupon_code&#93;&#93;' ) ) );
 		$this->assertSame( 1, $this->executions );
 		$this->assertSame( '[[unknown_tag]]', Dynamic_Content_Tags::restore_literals( $tags->replace_in_body( '[[unknown_tag]]' ) ) );
+	}
+
+	/** Import preserves an authored tag. Values returned during delivery cannot execute another tag. */
+	public function test_authored_placeholder_fallback_keeps_data_literal() {
+		$tags = noptin()->emails->tags;
+		$payload = '[[noptin_coupon_code]] &#91;&#91;noptin_coupon_code&#93;&#93;';
+		$tags->add_tag( 'fixture_value', array( 'replacement' => $payload ) );
+		$source = '[[placeholder key="unmapped" fallback="Hello [[fixture_value]]"]]';
+		$import = Hizzle\Noptin\Emails\Template_Placeholders::apply( $source, 'newsletter' );
+		$this->assertSame( 'Hello [[fixture_value]]', $import );
+		$tags->add_tag( 'fixture_empty', array( 'replacement' => '' ) );
+		$attributed = '[[placeholder key="unmapped" fallback="[[fixture_empty default=\'Guest name\']]"]]';
+		$with_default = Hizzle\Noptin\Emails\Template_Placeholders::apply( $attributed, 'newsletter' );
+		$this->assertSame( 'Guest name', $tags->replace_in_body( $with_default ) );
+		$rendered = $tags->replace_in_body( $tags->replace_in_body( $import ) );
+		$this->assertSame( 'Hello ' . $payload, Dynamic_Content_Tags::restore_literals( $rendered ) );
+		$this->assertSame( 0, $this->executions );
+	}
+
+	/** Mixed delimiter pairs must never invoke a callback, even on subsequent passes. */
+	public function test_mismatched_brackets_are_inert() {
+		$tags = noptin()->emails->tags;
+		foreach ( array(
+			'[[noptin_coupon_code&#93;&#93;',
+			'&#91;&#91;noptin_coupon_code]]',
+			'[[noptin_coupon_code value=100&#93;&#93;',
+			'&#91;&#91;noptin_coupon_code value=100]]',
+			'[[noptin_coupon_code value=100&#93;&#93; &#91;&#91;noptin_coupon_code value=100]]',
+		) as $text ) {
+			$this->assertSame( $text, $tags->replace_in_body( $tags->replace_in_body( $text ) ) );
+		}
+		$this->assertSame( 0, $this->executions );
+	}
+
+	/** Encoded children in literal attributes are data. A literal child can supply an encoded parent. */
+	public function test_mixed_nested_brackets_preserve_literal_priority() {
+		$tags = noptin()->emails->tags;
+		$tags->add_tag( 'fixture_echo', array( 'callback' => static function ( $args ) {
+			return $args['value'];
+		} ) );
+		$tags->add_tag( 'fixture_value', array( 'replacement' => 'Nested value' ) );
+		$this->assertSame( 'Nested value', $tags->replace_in_body( '&#91;&#91;fixture_echo value="[[fixture_value]]"&#93;&#93;' ) );
+		$encoded = '&#91;&#91;noptin_coupon_code&#93;&#93;';
+		$nested = '&#91;&#91;outer value=' . $encoded . '&#93;&#93;';
+		$this->assertSame( $nested, Dynamic_Content_Tags::restore_literals( $tags->replace_in_body( '[[fixture_echo value="' . $nested . '"]]' ) ) );
+		$protected = $tags->replace_in_body( '[[fixture_echo value="' . $encoded . '"]]' );
+		$this->assertSame( $encoded, Dynamic_Content_Tags::restore_literals( $tags->replace_in_body( $protected ) ) );
+		$this->assertSame( 0, $this->executions );
 	}
 
 	/** Partial markers must not collide with user strings or accept forged payloads. */

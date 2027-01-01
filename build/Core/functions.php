@@ -2235,6 +2235,120 @@ function noptin_sort_by_time_key( $a, $b ) {
 }
 
 /**
+ * Build a merge tag pattern with named captures for the tag name and attributes.
+ * The [[ and ]] pair also matches its paired decimal HTML entities.
+ *
+ * @param string   $opening_tag  Opening delimiter.
+ * @param string   $closing_tag  Closing delimiter.
+ * @param string[] $allowed_tags Optional outer names. Quoted values may contain nested tags in this mode.
+ * @return string
+ */
+function noptin_get_merge_tag_regex( $opening_tag, $closing_tag, $allowed_tags = array() ) {
+	if ( $allowed_tags ) {
+		// Like WordPress shortcodes, treat names as literal alternatives, never regex fragments.
+		$names = array();
+		foreach ( $allowed_tags as $tag ) {
+			if ( is_string( $tag ) && '' !== $tag ) {
+				$names[] = preg_quote( $tag, '/' );
+			}
+		}
+		if ( ! $names ) {
+			return '/(?!)/';
+		}
+
+		$pairs = array( preg_quote( $opening_tag, '/' ) => preg_quote( $closing_tag, '/' ) );
+		if ( '[[' === $opening_tag && ']]' === $closing_tag ) {
+			$pairs['&#91;&#91;'] = '&#93;&#93;';
+		}
+
+		// Only a complete inner tag may cross a delimiter inside a quoted attribute.
+		$boundary = implode( '|', array_merge( array_keys( $pairs ), array_values( $pairs ) ) );
+		$char     = '(?:(?!' . $boundary . ').)';
+		$nested   = array();
+		foreach ( $pairs as $open => $close ) {
+			$nested[] = $open . '[\w.\/-]++(?: ' . $char . '++)?' . $close;
+		}
+
+		$quotes = array(
+			'(?:"|&(?:quot|#(?:0*34|x0*22));|\\\\u0022)',
+			'(?:\'|&(?:apos|#(?:0*39|x0*27));|\\\\u0027)',
+		);
+		$values = array();
+		foreach ( $quotes as $quote ) {
+			$values[] = $quote . '(?:(?!' . $quote . ')' . $char . '|' . implode( '|', $nested ) . ')*+' . $quote;
+		}
+		$values[] = '(?:(?!' . implode( '|', $quotes ) . '|\s)' . $char . ')++';
+
+		$name     = '(?P<name>' . implode( '|', $names ) . ')';
+		$attrs    = '(?P<attributes>(?: +[\w-]+ *= *(?:' . implode( '|', $values ) . '))++ *)?';
+		$patterns = array();
+		foreach ( $pairs as $open => $close ) {
+			$patterns[] = $open . $name . $attrs . $close;
+		}
+
+		return '/(?|' . implode( '|', $patterns ) . ')/i';
+	}
+
+	$name = '(?P<name>[\\]?\w[\w\.\/-]*\w)';
+	if ( '[[' !== $opening_tag || ']]' !== $closing_tag ) {
+		$open  = preg_quote( $opening_tag, '/' );
+		$close = preg_quote( $closing_tag, '/' );
+		return '/' . $open . $name . '(?P<attributes> (?:(?!' . $open . '|' . $close . ').)++)?' . $close . '/';
+	}
+
+	// A literal child resolves before its parent. In the other direction a complete
+	// encoded pair inside a literal attribute is data (for example, a default value).
+	$char    = '(?:(?!\[\[|\]\]|&#91;&#91;|&#93;&#93;).)';
+	$data    = '&#91;&#91;(?:(?!\[\[|\]\]).)*&#93;&#93;';
+	$literal = '\[\[' . $name . '(?P<attributes> (?:' . $char . '|' . $data . ')++)?\]\]';
+	$encoded = '&#91;&#91;' . $name . '(?P<attributes> ' . $char . '++)?&#93;&#93;';
+
+	// Branch reset keeps name and attributes at captures 1 and 2 for either pair.
+	return '/(?|' . $literal . '|' . $encoded . ')/';
+}
+
+/**
+ * Parse a merge tag match without decoding the surrounding content.
+ *
+ * @param array $matches            Matches from noptin_get_merge_tag_regex().
+ * @param array $default_attributes Defaults overridden by explicit tag attributes.
+ * @return array
+ */
+function noptin_parse_merge_tag_attributes( $matches, $default_attributes = array() ) {
+	$attributes = $default_attributes;
+
+	if ( isset( $matches[2] ) ) {
+		// HTML and serialized block attributes can encode quotes. Decode only those
+		// delimiters; encoded markup in a tag value must stay encoded.
+		$attribute_string = preg_replace_callback(
+			'/&(?:quot|apos|#(?:0*34|0*39|x0*22|x0*27));/i',
+			static function ( $match ) {
+				return html_entity_decode( $match[0], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			},
+			$matches[2]
+		);
+
+		// Decode only paired delimiters, never Unicode escapes inside an already quoted value.
+		if ( false !== stripos( $attribute_string, '\u002' ) ) {
+			$attribute_string = preg_replace_callback(
+				'/"[^"]*"|\'[^\']*\'|=\s*\K(\\\\u002[27])(.*?)\1(?=\s|$)/i',
+				static function ( $match ) {
+					if ( ! isset( $match[1] ) ) {
+						return $match[0];
+					}
+					$quote = '\u0022' === strtolower( $match[1] ) ? '"' : "'";
+					return $quote . str_replace( $quote, esc_attr( $quote ), $match[2] ) . $quote;
+				},
+				$attribute_string
+			);
+		}
+		$attributes = array_merge( $attributes, shortcode_parse_atts( $attribute_string ) );
+	}
+
+	return $attributes;
+}
+
+/**
  * Sanitize a merge tag.
  *
  * Strips all non-alphanumeric characters except underscores, hyphens, and dots.

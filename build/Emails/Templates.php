@@ -268,9 +268,13 @@ class Templates {
 			$template = json_decode( wp_json_encode( $template ), true );
 		}
 
-		$props['content_visual'] = 'email_template' === $edited_campaign->type
-			? $template['content']
-			: noptin_resolve_email_footer( $template['content'] );
+		$content = Template_Placeholders::apply( $template['content'], $edited_campaign );
+		if ( is_wp_error( $content ) ) {
+			wp_die( esc_html( $content->get_error_message() ), '', array( 'back_link' => true ) );
+		}
+
+		// Reusable templates keep the footer token until imported into a campaign.
+		$props['content_visual'] = 'email_template' === $edited_campaign->type ? $content : noptin_resolve_email_footer( $content );
 
 		return array_merge(
 			$props,

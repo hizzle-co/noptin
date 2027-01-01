@@ -6,7 +6,7 @@ Browser interactions and all third-party combinations require separate checks.
 
 | Feature | Regression files | Boundaries covered |
 | --- | --- | --- |
-| Conditions and merge values | Core/test-conditional-operators.php, test-conditional-url-comparison.php, test-literal-merge-tag-values.php | Positive/negative complements, lists, empty/zero, malformed operands, numeric/date ranges, unrelated URLs, slashes/query/fragment, literal input |
+| Conditions and merge values | Core/test-conditional-operators.php, test-conditional-url-comparison.php, test-literal-merge-tag-values.php, test-merge-tag-regex.php | Positive/negative complements, lists, empty/zero, malformed operands, numeric/date ranges, unrelated URLs, slashes/query/fragment, literal input, paired brackets and braces, encoded attributes, nested tags, allowlisted outer names, authored fallbacks with literal delivery data, mismatched delimiters |
 | Subscriber lifecycle | Subscribers/test-subscriber-lifecycle-logging.php, test-subscriber-change-hooks.php, test-subscriber-upsert-tags.php, test-subscriber-deletion.php | Status transitions, nested saves, failed writes/retries, exact association, metadata/log/task cleanup, deletion results |
 | Fields and preferences | Subscribers/test-fields-rest-api.php, test-segment-field-save.php, test-text-field-sanitization.php, test-preferences-policy.php, test-manage-preferences-hooks.php | Permissions, schemas, ownership, all subscription states, forged properties, address collisions, double opt-in, malformed requests |
 | Privacy | Subscribers/test-privacy-callbacks.php | Registrations, Unicode/options/false/zero export, exact email lookup, missing records, paged erasure, repeat erasure, neighbor isolation, deletion failures |
