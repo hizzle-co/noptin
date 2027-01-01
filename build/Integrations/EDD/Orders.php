@@ -46,7 +46,8 @@ class Orders extends \Hizzle\Noptin\Objects\Collection {
 	 * Constructor
 	 */
 	public function __construct() {
-		$this->show_tab = true;
+		$this->show_tab   = true;
+		$this->provides[] = 'user';
 
 		parent::__construct();
 		add_action( 'edd_transition_order_status', array( $this, 'on_change_status' ), 10, 3 );
@@ -129,7 +130,6 @@ class Orders extends \Hizzle\Noptin\Objects\Collection {
 				),
 				'description' => __( 'When an EDD order is created', 'newsletter-optin-box' ),
 				'subject'     => 'edd_customer',
-				'provides'    => array( 'user' ),
 			),
 		);
 
@@ -153,7 +153,6 @@ class Orders extends \Hizzle\Noptin\Objects\Collection {
 						),
 					),
 				),
-				'provides'    => array( 'user' ),
 			);
 		}
 
@@ -388,9 +387,6 @@ class Orders extends \Hizzle\Noptin\Objects\Collection {
 				'extra_args'  => array(
 					'order.previous_status' => $old_status,
 				),
-				'provides'    => array(
-					'user' => $order->user_id,
-				),
 				'unserialize' => array(
 					'order.status' => $new_status,
 				),
@@ -413,9 +409,6 @@ class Orders extends \Hizzle\Noptin\Objects\Collection {
 					'email'      => $args['email'],
 					'object_id'  => $order_id,
 					'subject_id' => $args['customer_id'],
-					'provides'   => array(
-						'user' => $args['user_id'],
-					),
 				)
 			);
 		}
@@ -448,9 +441,6 @@ class Orders extends \Hizzle\Noptin\Objects\Collection {
 			'subject_id' => $order->customer_id,
 			'extra_args' => array(
 				'order.previous_status' => 'new',
-			),
-			'provides'   => array(
-				'user' => $order->user_id,
 			),
 		);
 	}

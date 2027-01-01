@@ -146,6 +146,10 @@ class Order extends \Hizzle\Noptin\Objects\Record {
 	 * @param string $collection The collect.
 	 */
 	public function provide( $collection ) {
+		if ( 'user' === $collection ) {
+			return $this->exists() ? (int) $this->external->user_id : 0;
+		}
+
 		if ( 'edd_customer' === $collection ) {
 			return edd_get_customer( $this->external->customer_id );
 		}
