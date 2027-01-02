@@ -123,6 +123,34 @@ class Digest extends \Hizzle\Noptin\Emails\Types\Recurring {
 
 		$name  = $collection->plural_type();
 		$block = str_replace( '_', '-', $name );
+		$query = self::query_string( self::get_block_query( $collection ) );
+		ob_start();
+		?>
+<!-- wp:noptin/<?php echo esc_attr( $block ); ?> {"skipOnEmpty":true} -->
+<div class="wp-block-noptin-<?php echo esc_attr( $block ); ?>">
+[noptin_<?php echo esc_html( $name ); ?>_list query="<?php echo esc_html( $query ); ?>" columns=1 responsive=yes skiponempty=yes][/noptin_<?php echo esc_html( $name ); ?>_list]
+</div>
+<!-- /wp:noptin/<?php echo esc_attr( $block ); ?> -->
+		<?php
+		return ob_get_clean();
+	}
+
+	/** Resolve the registered digest rather than accepting a collection ID from a template. */
+	public static function collection_for( $type, $subtype = '' ) {
+		if ( $type instanceof \Hizzle\Noptin\Emails\Email ) {
+			$subtype = $type->get_sub_type();
+			$type    = $type->type;
+		}
+		// plural_type() appends one "s", even for types such as tribe_events.
+		if ( 'automation' !== $type || ! is_string( $subtype ) || ! preg_match( '/^latest_(.+)s_digest$/D', $subtype, $matches ) ) {
+			return null;
+		}
+		$collection = Store::get( $matches[1] );
+		return $collection && $collection->can_list && $collection->is_stand_alone ? $collection : null;
+	}
+
+	/** Share the digest's query defaults between the built-in layout and imported designs. */
+	public static function get_block_query( $collection ) {
 		$query = array_merge(
 			array(
 				'number'  => 10,
@@ -134,25 +162,21 @@ class Digest extends \Hizzle\Noptin\Emails\Types\Recurring {
 
 		foreach ( $collection->get_filters() as $key => $data ) {
 			if ( isset( $data['default'] ) && '' !== $data['default'] && array() !== $data['default'] ) {
-				if ( is_bool( $data['default'] ) ) {
-					$data['default'] = $data['default'] ? 'true' : 'false';
-				}
-
 				$query[ $key ] = $data['default'];
 			}
 		}
 
-		// Convert query to string.
-		$query = http_build_query( $query );
-		ob_start();
-		?>
-<!-- wp:noptin/<?php echo esc_attr( $block ); ?> {"skipOnEmpty":true} -->
-<div class="wp-block-noptin-<?php echo esc_attr( $block ); ?>">
-[noptin_<?php echo esc_html( $name ); ?>_list query="<?php echo esc_html( $query ); ?>" columns=1 responsive=yes skiponempty=yes][/noptin_<?php echo esc_html( $name ); ?>_list]
-</div>
-<!-- /wp:noptin/<?php echo esc_attr( $block ); ?> -->
-		<?php
-		return ob_get_clean();
+		return $query;
+	}
+
+	/** The editor stores booleans in block attributes but writes true/false in shortcode queries. */
+	public static function query_string( $query ) {
+		foreach ( $query as $key => $value ) {
+			if ( is_bool( $value ) ) {
+				$query[ $key ] = $value ? 'true' : 'false';
+			}
+		}
+		return http_build_query( $query, '', '&', PHP_QUERY_RFC3986 );
 	}
 
 	/**

@@ -18,6 +18,8 @@
 		'wp-dom',
 		'wp-editor',
 		'wp-element',
+		'wp-escape-html',
+		'wp-html-entities',
 		'wp-i18n',
 		'wp-keycodes',
 		'wp-media-utils',
@@ -27,5 +29,5 @@
 		'wp-rich-text',
 		'wp-url'
 	),
-	'version' => '4cc02e2df1bd3f1d7b84'
+	'version' => '7a1a558b1a5534fdd172'
 );

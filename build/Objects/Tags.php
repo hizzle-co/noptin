@@ -36,7 +36,7 @@ class Tags extends \Hizzle\Noptin\Core\Dynamic_Content_Tags {
 	}
 
 	/**
-	 * @param Record $record The record.
+	 * @param Record|null $record The record, or null for a missing relationship.
 	 */
 	public function prepare_record_tags( $record ) {
 		global $noptin_current_objects;
@@ -68,7 +68,7 @@ class Tags extends \Hizzle\Noptin\Core\Dynamic_Content_Tags {
 	}
 
 	/**
-	 * @param Record $record The record.
+	 * @param Record|null $record The record, or null for a missing relationship.
 	 * @param string $content The content containing dynamic content tags.
 	 * @param string $escape_function Escape mode for the replacement value. Leave empty for no escaping.
 	 * @return string

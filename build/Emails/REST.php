@@ -1235,6 +1235,7 @@ class REST extends \WP_REST_Posts_Controller {
 			return $content;
 		}
 
+		// Reusable templates keep the footer token until imported into a campaign.
 		if ( 'email_template' !== $type ) {
 			$content = noptin_resolve_email_footer( $content );
 		}

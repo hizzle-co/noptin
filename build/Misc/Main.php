@@ -152,6 +152,13 @@ class Main {
 		}
 
 		if ( 'automated_email' === $source_type ) {
+			// Digest fields belong to the repeated row. Keep them out of the email merge tag picker.
+			if ( $raw_tags && rest_sanitize_boolean( $request->get_param( 'template_fields' ) ) ) {
+				$collection = \Hizzle\Noptin\Objects\Digest::collection_for( 'automation', $source_id );
+				if ( $collection ) {
+					return rest_ensure_response( array( 'collection_placeholders' => (object) \Hizzle\Noptin\Emails\Template_Placeholders::collection_mappings( $collection ) ) );
+				}
+			}
 			$merge_tags = get_noptin_email_type_merge_tags( 'automation', $source_id );
 			if ( ! $raw_tags ) {
 				return rest_ensure_response( self::normalize_merge_tags_for_response( $merge_tags ) );

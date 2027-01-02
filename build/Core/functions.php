@@ -2252,6 +2252,7 @@ function noptin_get_merge_tag_regex( $opening_tag, $closing_tag, $allowed_tags =
 				$names[] = preg_quote( $tag, '/' );
 			}
 		}
+
 		if ( ! $names ) {
 			return '/(?!)/';
 		}

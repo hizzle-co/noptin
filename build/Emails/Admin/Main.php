@@ -613,7 +613,8 @@ class Main {
 					'objects'       => (object) $objects,
 					'dynamicBlocks' => array_values( $blocks ),
 					'context'       => 'ai',
-				)
+				),
+				$edited_campaign
 			)
 		);
 	}

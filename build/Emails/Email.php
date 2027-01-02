@@ -1195,6 +1195,11 @@ class Email {
 			'merge_tags'            => (object) noptin_prepare_merge_tags_for_js( $this->get_merge_tags() ),
 		);
 
+		$collection = \Hizzle\Noptin\Objects\Digest::collection_for( $this );
+		if ( $collection ) {
+			$data['collection_placeholders'] = (object) Template_Placeholders::collection_mappings( $collection );
+		}
+
 		return apply_filters( 'noptin_email_js_data', $data, $this );
 	}
 
