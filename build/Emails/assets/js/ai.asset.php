@@ -10,7 +10,8 @@
 		'wp-i18n',
 		'wp-notices',
 		'wp-primitives',
+		'wp-style-engine',
 		'wp-url'
 	),
-	'version' => '47507089143a4c830e0f'
+	'version' => '1f465ae4504dd9f6e3a9'
 );

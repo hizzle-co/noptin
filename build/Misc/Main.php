@@ -159,6 +159,7 @@ class Main {
 					return rest_ensure_response( array( 'collection_placeholders' => (object) \Hizzle\Noptin\Emails\Template_Placeholders::collection_mappings( $collection ) ) );
 				}
 			}
+
 			$merge_tags = get_noptin_email_type_merge_tags( 'automation', $source_id );
 			if ( ! $raw_tags ) {
 				return rest_ensure_response( self::normalize_merge_tags_for_response( $merge_tags ) );

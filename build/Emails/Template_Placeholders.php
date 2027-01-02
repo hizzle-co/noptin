@@ -35,6 +35,7 @@ class Template_Placeholders {
 				$fields += Store::smart_tags( $related, true );
 			}
 		}
+
 		return self::field_mappings( $collection->add_template_placeholders( $fields ) );
 	}
 
@@ -61,10 +62,12 @@ class Template_Placeholders {
 
 		// Parse without third-party block_parser_class filters that can preprocess imported designs.
 		$blocks = ( new \WP_Block_Parser() )->parse( $content );
+
 		$collection = $has_collection ? Digest::collection_for( $type, $subtype ) : null;
 		if ( ! self::resolve_blocks( $blocks, self::mappings( $type, $subtype ), $collection ) ) {
 			return new \WP_Error( 'noptin_incompatible_collection', 'Choose a template compatible with this digest.', array( 'status' => 400 ) );
 		}
+
 		$content = serialize_blocks( $blocks );
 		if ( self::has_placeholder( $content ) ) {
 			return new \WP_Error(
@@ -96,7 +99,8 @@ class Template_Placeholders {
 			$name  = $collection->plural_type();
 			$slug  = preg_replace( '/[^a-z0-9-]/', '-', strtolower( $name ) );
 			$query = Digest::get_block_query( $collection );
-			$block['blockName'] = 'noptin/' . $slug;
+
+			$block['blockName']                   = 'noptin/' . $slug;
 			$block['innerBlocks'][0]['blockName'] = 'noptin/' . preg_replace( '/[^a-z0-9-]/', '-', strtolower( $collection->type ) ) . '-template';
 			unset( $block['attrs']['sampleRecords'] );
 			$block['attrs']['query']       = $query;

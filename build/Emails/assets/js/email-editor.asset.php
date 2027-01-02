@@ -28,7 +28,8 @@
 		'wp-preferences',
 		'wp-primitives',
 		'wp-rich-text',
+		'wp-style-engine',
 		'wp-url'
 	),
-	'version' => '7287f0b783d1cda1d117'
+	'version' => 'ba69c5dd72e60833568f'
 );
